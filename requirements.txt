@@ -1,0 +1,11 @@
+torch>=2.5.0
+transformers>=5.0.0
+peft>=0.14.0
+ms-swift>=4.0.0
+accelerate>=1.2.0
+datasets>=3.0.0
+huggingface-hub>=0.28.0
+pillow>=10.0.0
+qwen-vl-utils>=0.0.10
+safetensors>=0.4.5
+rdkit>=2024.3.1
