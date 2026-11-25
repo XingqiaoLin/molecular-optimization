@@ -6,8 +6,8 @@ Plain `Image + SMILES` multimodal Supervised Fine-Tuning (SFT) and inference cod
 
 | Resource | Hugging Face Repo | Description |
 | --- | --- | --- |
-| **Trained LoRA (`checkpoint-23290`)** | [`Xingqiao-2002/molecular-optimization`](https://huggingface.co/Xingqiao-2002/molecular-optimization) | 1-epoch (`23,290` steps) LoRA adapter (`r=64, alpha=128`) |
-| **SFT + Test Dataset** | [`Xingqiao-2002/molecular-optimization`](https://huggingface.co/Xingqiao-2002/molecular-optimization) | `745,260` train / `82,837` valid / `2,048` val subset / `44,318` test + `192,996` RDKit PNGs |
+| **Trained LoRA (`checkpoint-23290`)** | [`COBB2035-Final/molecular-optimization`](https://huggingface.co/COBB2035-Final/molecular-optimization) | 1-epoch (`23,290` steps) LoRA adapter (`r=64, alpha=128`) |
+| **SFT + Test Dataset** | [`COBB2035-Final/molecular-optimization`](https://huggingface.co/COBB2035-Final/molecular-optimization) | `745,260` train / `82,837` valid / `2,048` val subset / `44,318` test + `192,996` RDKit PNGs |
 
 ---
 
@@ -44,7 +44,7 @@ pip install -r requirements.txt
 
 ## 2. Download & Prepare Dataset from Hugging Face
 
-This downloads `Xingqiao-2002/molecular-optimization`, extracts the 4 image tar shards (`images_0..3.tar`), and writes local ready-to-train `train.jsonl`, `valid.jsonl`, `valid_2048.jsonl`, and `test.jsonl` with resolved local image paths:
+This downloads `COBB2035-Final/molecular-optimization`, extracts the 4 image tar shards (`images_0..3.tar`), and writes local ready-to-train `train.jsonl`, `valid.jsonl`, `valid_2048.jsonl`, and `test.jsonl` with resolved local image paths:
 
 ```bash
 python scripts/download_dataset.py --out-dir ./data
@@ -85,7 +85,7 @@ python scripts/demo_single.py \
 for i in 0 1 2 3; do
   CUDA_VISIBLE_DEVICES=$i python scripts/infer_greedy.py \
     --base Qwen/Qwen3.5-4B \
-    --adapter Xingqiao-2002/molecular-optimization \
+    --adapter COBB2035-Final/molecular-optimization \
     --data ./data/test.jsonl \
     --output ./runs/eval_greedy \
     --rank $i --world 4 --batch-size 16 &
@@ -98,7 +98,7 @@ wait
 for i in 0 1 2 3; do
   CUDA_VISIBLE_DEVICES=$i python scripts/infer_beam20.py \
     --base Qwen/Qwen3.5-4B \
-    --adapter Xingqiao-2002/molecular-optimization \
+    --adapter COBB2035-Final/molecular-optimization \
     --data ./data/test.jsonl \
     --output ./runs/eval_beam20 \
     --rank $i --world 4 --batch-size 16 --beams 20 --setting seen &

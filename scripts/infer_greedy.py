@@ -13,7 +13,7 @@ from peft import PeftModel
 from transformers import AutoModelForImageTextToText, AutoProcessor
 
 DEFAULT_BASE = "Qwen/Qwen3.5-4B"
-DEFAULT_ADAPTER = "Xingqiao-2002/molecular-optimization"
+DEFAULT_ADAPTER = "COBB2035-Final/molecular-optimization"
 DECODE_POLICY = "greedy_success_at_1_256_tokens_image_smiles"
 
 
