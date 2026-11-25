@@ -13,6 +13,7 @@ from peft import PeftModel
 from transformers import AutoModelForImageTextToText, AutoProcessor
 
 DEFAULT_BASE = "Qwen/Qwen3.5-4B"
+DEFAULT_CPT_LORA = "COBB2035-Final/Qwen3.5-4B-CPT"
 DEFAULT_ADAPTER = "COBB2035-Final/molecular-optimization"
 IND_TASKS = {
     "bbbp+drd2+plogp",
@@ -42,6 +43,12 @@ def model_messages(row: dict) -> list[dict]:
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--base", type=str, default=DEFAULT_BASE)
+    parser.add_argument(
+        "--cpt-lora",
+        type=str,
+        default=DEFAULT_CPT_LORA,
+        help="CPT PEFT LoRA HF ID or local path to merge first (pass '' if --base is already merged)",
+    )
     parser.add_argument("--adapter", type=str, default=DEFAULT_ADAPTER)
     parser.add_argument("--data", type=Path, required=True)
     parser.add_argument("--output", type=Path, required=True)
@@ -66,6 +73,11 @@ def main() -> None:
     model = AutoModelForImageTextToText.from_pretrained(
         args.base, dtype=torch.bfloat16, device_map="cuda:0", attn_implementation="sdpa"
     )
+    if args.cpt_lora:
+        model = PeftModel.from_pretrained(model, args.cpt_lora).merge_and_unload()
+        for attr in ("peft_config", "_hf_peft_config_loaded"):
+            if hasattr(model, attr):
+                delattr(model, attr)
     model = PeftModel.from_pretrained(model, args.adapter).eval()
 
     rows = []

@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
-"""Single-molecule optimization demo: renders a 300x300 RDKit PNG from SMILES and queries checkpoint-23290."""
+"""Single-molecule optimization demo: renders a 300x300 RDKit PNG from SMILES
+and formats the exact prompt template used in training/evaluation."""
 from __future__ import annotations
 
 import argparse
@@ -14,6 +15,7 @@ from rdkit.Chem.Draw import rdMolDraw2D
 from transformers import AutoModelForImageTextToText, AutoProcessor
 
 DEFAULT_BASE = "Qwen/Qwen3.5-4B"
+DEFAULT_CPT_LORA = "COBB2035-Final/Qwen3.5-4B-CPT"
 DEFAULT_ADAPTER = "COBB2035-Final/molecular-optimization"
 
 
@@ -32,6 +34,25 @@ def render_smiles(smiles: str, size: tuple[int, int] = (300, 300)) -> tuple[str,
     return can, img
 
 
+def build_user_messages(can_smi: str, objectives: str, img: Image.Image) -> list[dict]:
+    """Matches the exact `<OPTIMIZE>\\n<image>\\nSource SMILES: ...` layout of train.jsonl / test.jsonl."""
+    raw_content = (
+        f"<OPTIMIZE>\n"
+        f"<image>\n"
+        f"Source SMILES: {can_smi}\n"
+        f"Modify the reference molecule shown in the image while keeping structural changes as minimal as possible.\n"
+        f"Objectives: {objectives}.\n"
+        f"Return only a valid target SMILES enclosed in <SMILES> and </SMILES> tags."
+    )
+    content = []
+    for idx, piece in enumerate(raw_content.split("<image>")):
+        if idx:
+            content.append({"type": "image", "image": img})
+        if piece:
+            content.append({"type": "text", "text": piece})
+    return [{"role": "user", "content": content}]
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--smiles", required=True, help="Input source SMILES")
@@ -40,35 +61,29 @@ def main() -> None:
         default="increase BBBP, increase penalized logP, and increase QED",
         help="Optimization objective phrase",
     )
-    parser.add_argument("--base", default=DEFAULT_BASE)
-    parser.add_argument("--adapter", default=DEFAULT_ADAPTER)
+    parser.add_argument("--base", default=DEFAULT_BASE, help="Base HF ID or local model path")
+    parser.add_argument(
+        "--cpt-lora",
+        default=DEFAULT_CPT_LORA,
+        help="CPT PEFT LoRA HF ID or local path to merge first (pass '' if --base is already merged)",
+    )
+    parser.add_argument("--adapter", default=DEFAULT_ADAPTER, help="Optimization LoRA HF ID or local path")
     parser.add_argument("--beams", type=int, default=1)
     parser.add_argument("--max-new-tokens", type=int, default=256)
     args = parser.parse_args()
 
     can_smi, img = render_smiles(args.smiles)
-    prompt_text = (
-        f"<OPTIMIZE>\n"
-        f"Source SMILES: {can_smi}\n"
-        f"Modify the reference molecule shown in the image while keeping structural changes as minimal as possible.\n"
-        f"Objectives: {args.objectives}.\n"
-        f"Return only a valid target SMILES enclosed in <SMILES> and </SMILES> tags."
-    )
-    messages = [
-        {
-            "role": "user",
-            "content": [
-                {"type": "text", "text": "<OPTIMIZE>\n"},
-                {"type": "image", "image": img},
-                {"type": "text", "text": prompt_text.split("<OPTIMIZE>\n", 1)[1]},
-            ],
-        }
-    ]
+    messages = build_user_messages(can_smi, args.objectives, img)
 
     processor = AutoProcessor.from_pretrained(args.base)
     model = AutoModelForImageTextToText.from_pretrained(
         args.base, dtype=torch.bfloat16, device_map="auto", attn_implementation="sdpa"
     )
+    if args.cpt_lora:
+        model = PeftModel.from_pretrained(model, args.cpt_lora).merge_and_unload()
+        for attr in ("peft_config", "_hf_peft_config_loaded"):
+            if hasattr(model, attr):
+                delattr(model, attr)
     model = PeftModel.from_pretrained(model, args.adapter).eval()
 
     text = processor.apply_chat_template(

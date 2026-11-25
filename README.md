@@ -2,12 +2,13 @@
 
 Plain `Image + SMILES` multimodal Supervised Fine-Tuning (SFT) and inference codebase for multi-objective molecular optimization with **Qwen3.5-4B** (`ms-swift`, non-thinking mode).
 
-## Hosted Resources on Hugging Face
+## Hosted Resources on Hugging Face (Private Organization: `COBB2035-Final`)
 
 | Resource | Hugging Face Repo | Description |
 | --- | --- | --- |
-| **Trained LoRA (`checkpoint-23290`)** | [`COBB2035-Final/molecular-optimization`](https://huggingface.co/COBB2035-Final/molecular-optimization) | 1-epoch (`23,290` steps) LoRA adapter (`r=64, alpha=128`) |
-| **SFT + Test Dataset** | [`COBB2035-Final/molecular-optimization`](https://huggingface.co/COBB2035-Final/molecular-optimization) | `745,260` train / `82,837` valid / `2,048` val subset / `44,318` test + `192,996` RDKit PNGs |
+| **CPT PEFT LoRA** | [`COBB2035-Final/Qwen3.5-4B-CPT`](https://huggingface.co/COBB2035-Final/Qwen3.5-4B-CPT) | Continual Pre-Trained PEFT LoRA adapter (`r=64, alpha=128`, ~211 MB) on `Qwen/Qwen3.5-4B` |
+| **Optimization LoRA (`checkpoint-23290`)** | [`COBB2035-Final/molecular-optimization`](https://huggingface.co/COBB2035-Final/molecular-optimization) | 1-epoch (`23,290` steps) SFT LoRA adapter (`r=64, alpha=128`) |
+| **SFT + Test Dataset** | [`COBB2035-Final/molecular-optimization` (dataset)](https://huggingface.co/datasets/COBB2035-Final/molecular-optimization) | `745,260` train / `82,837` valid / `2,048` val subset / `44,318` test + `192,996` RDKit PNGs + `csv/{train,val,test}.csv` |
 
 ---
 
@@ -22,29 +23,32 @@ Plain `Image + SMILES` multimodal Supervised Fine-Tuning (SFT) and inference cod
 ### 5 IND `seen` Tasks (`n = 2,496`, `beam=20` best-of-20)
 | Criterion | BDP | BDQ | BPQ | DPQ | BDPQ | 5-Task Mean |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| **Raw** | `94.0%` | `95.4%` | `98.8%` | `82.6%` | `71.3%` | **`88.4%`** |
-| **Two-decimal** | `85.4%` | `90.2%` | `98.6%` | `65.3%` | `57.5%` | **`79.4%`** |
+| **Raw (GeLLMO protocol)** | `94.0%` | `95.4%` | `98.8%` | `82.6%` | `71.3%` | **`88.4%`** |
+| **Two-decimal (strict)** | `85.4%` | `90.2%` | `98.6%` | `65.3%` | `57.5%` | **`79.4%`** |
 
 ---
 
-## 1. Environment Setup
+## 1. Environment Setup & Hugging Face Login
 
-Tested on Python 3.10+, PyTorch 2.x (CUDA BF16), `ms-swift >= 4.0`, and `transformers` with Qwen3.5 support:
+Tested on Python 3.10, PyTorch `2.10.0`, `ms-swift==4.0.4`, `peft==0.18.1`, `transformers==5.6.0.dev0` (Qwen3.5 support):
 
 ```bash
 git clone https://github.com/XingqiaoLin/molecular-optimization.git
 cd molecular-optimization
 
 pip install -r requirements.txt
-```
+# If your PyPI transformers version does not yet include qwen3_5:
+# pip install --upgrade "git+https://github.com/huggingface/transformers.git"
 
-> **Note on `transformers` for Qwen3.5**: Qwen3.5 requires a recent `transformers` release supporting `qwen3_5` (e.g., `transformers>=5.0` or `pip install git+https://github.com/huggingface/transformers.git`).
+# Required to access private COBB2035-Final repos:
+huggingface-cli login
+```
 
 ---
 
 ## 2. Download & Prepare Dataset from Hugging Face
 
-This downloads `COBB2035-Final/molecular-optimization`, extracts the 4 image tar shards (`images_0..3.tar`), and writes local ready-to-train `train.jsonl`, `valid.jsonl`, `valid_2048.jsonl`, and `test.jsonl` with resolved local image paths:
+Downloads `COBB2035-Final/molecular-optimization`, extracts `images_0..3.tar`, resolves local absolute image paths, and verifies exact split row counts and PNG files:
 
 ```bash
 python scripts/download_dataset.py --out-dir ./data
@@ -52,28 +56,34 @@ python scripts/download_dataset.py --out-dir ./data
 
 ---
 
-## 3. Run Plain Image+SMILES SFT
+## 3. Prepare CPT Base Model & Run Plain Image+SMILES SFT
 
-By default, `scripts/train_sft.sh` reproduces the exact 1-epoch (`23,290` steps, global batch size `32`) training recipe starting from `Qwen/Qwen3.5-4B` (or override `BASE_MODEL=/path/to/your_qwen3_5_base` if starting from an OCR-adapted base model) on 4 GPUs (with automatic OOM fallback & checkpoint resume):
+First merge the CPT PEFT LoRA (`COBB2035-Final/Qwen3.5-4B-CPT`) onto official `Qwen/Qwen3.5-4B` locally into `./models/qwen35_4b_cpt`:
+
+```bash
+python scripts/prepare_base_model.py \
+  --base Qwen/Qwen3.5-4B \
+  --cpt-lora COBB2035-Final/Qwen3.5-4B-CPT \
+  --out-dir ./models/qwen35_4b_cpt
+```
+
+Then run `scripts/train_sft.sh`, which defaults to `BASE_MODEL=./models/qwen35_4b_cpt` and automatically computes `gradient_accumulation_steps` to maintain **`global_batch_size = 32`** (`23,290` steps/epoch) across `1`, `2`, `4`, or `8` GPUs, with automatic OOM fallback and checkpoint resume:
 
 ```bash
 CUDA_VISIBLE_DEVICES=0,1,2,3 \
+BASE_MODEL=./models/qwen35_4b_cpt \
 DATA_DIR=./data \
-RUN_DIR=./runs/exp03-mumo-opt-sft \
+RUN_DIR=./runs/mumo-opt-sft \
 bash scripts/train_sft.sh
-```
-
-Override `BASE_MODEL`, `CUDA_VISIBLE_DEVICES`, `LR`, or `EPOCHS` via environment variables as needed:
-```bash
-# Example: 1-GPU run (adjusts grad_accum automatically via OOM ladder or manual override)
-CUDA_VISIBLE_DEVICES=0 DATA_DIR=./data RUN_DIR=./runs/single_gpu bash scripts/train_sft.sh
 ```
 
 ---
 
-## 4. Inference with `checkpoint-23290`
+## 4. Inference & Output Verification
 
-### A. Single-Molecule Quick Demo (renders 2D image via RDKit automatically)
+All inference scripts default to `--base Qwen/Qwen3.5-4B --cpt-lora COBB2035-Final/Qwen3.5-4B-CPT --adapter COBB2035-Final/molecular-optimization` (merging the CPT LoRA on the fly). If you already ran `prepare_base_model.py`, pass `--base ./models/qwen35_4b_cpt --cpt-lora ""` instead.
+
+### A. Single-Molecule Quick Demo (auto-renders 300×300 RDKit PNG)
 ```bash
 python scripts/demo_single.py \
   --smiles "COc1ccc(CCNC(=O)c2ccccc2)cc1" \
@@ -85,12 +95,16 @@ python scripts/demo_single.py \
 for i in 0 1 2 3; do
   CUDA_VISIBLE_DEVICES=$i python scripts/infer_greedy.py \
     --base Qwen/Qwen3.5-4B \
+    --cpt-lora COBB2035-Final/Qwen3.5-4B-CPT \
     --adapter COBB2035-Final/molecular-optimization \
     --data ./data/test.jsonl \
     --output ./runs/eval_greedy \
     --rank $i --world 4 --batch-size 16 &
 done
 wait
+
+# Verify validity, tag formatting, Tanimoto similarity, and Murcko scaffold retention:
+python scripts/verify_outputs.py --data ./data/test.jsonl --predictions ./runs/eval_greedy
 ```
 
 ### C. 5 IND Tasks `beam=20` Inference (`2,496` rows, 4-GPU sharded)
@@ -98,10 +112,13 @@ wait
 for i in 0 1 2 3; do
   CUDA_VISIBLE_DEVICES=$i python scripts/infer_beam20.py \
     --base Qwen/Qwen3.5-4B \
+    --cpt-lora COBB2035-Final/Qwen3.5-4B-CPT \
     --adapter COBB2035-Final/molecular-optimization \
     --data ./data/test.jsonl \
     --output ./runs/eval_beam20 \
     --rank $i --world 4 --batch-size 16 --beams 20 --setting seen &
 done
 wait
+
+python scripts/verify_outputs.py --data ./data/test.jsonl --predictions ./runs/eval_beam20
 ```

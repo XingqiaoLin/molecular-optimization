@@ -1,11 +1,13 @@
+# Tested reference versions (Python 3.10+, CUDA BF16)
+# Note: Qwen3.5 requires transformers >= 5.0 (tested with transformers==5.6.0.dev0).
 torch>=2.5.0
 transformers>=5.0.0
-peft>=0.14.0
-ms-swift>=4.0.0
-accelerate>=1.2.0
-datasets>=3.0.0
-huggingface-hub>=0.28.0
-pillow>=10.0.0
-qwen-vl-utils>=0.0.10
-safetensors>=0.4.5
-rdkit>=2024.3.1
+peft>=0.18.1
+ms-swift>=4.0.4
+accelerate>=1.13.0
+datasets>=3.6.0
+huggingface-hub>=1.9.0
+pillow>=11.3.0
+qwen-vl-utils>=0.0.14
+safetensors>=0.7.0
+rdkit>=2026.3.1

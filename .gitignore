@@ -3,6 +3,7 @@ __pycache__/
 .DS_Store
 .env
 data/
+models/
 runs/
 outputs/
 checkpoints/
