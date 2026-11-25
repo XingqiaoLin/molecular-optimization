@@ -14,7 +14,7 @@ from rdkit.Chem.Draw import rdMolDraw2D
 from transformers import AutoModelForImageTextToText, AutoProcessor
 
 DEFAULT_BASE = "Qwen/Qwen3.5-4B"
-DEFAULT_ADAPTER = "Xingqiao-2002/Qwen3.5-4B-MuMO-Opt-ckpt23290"
+DEFAULT_ADAPTER = "Xingqiao-2002/molecular-optimization"
 
 
 def render_smiles(smiles: str, size: tuple[int, int] = (300, 300)) -> tuple[str, Image.Image]:

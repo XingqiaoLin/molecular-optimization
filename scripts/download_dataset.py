@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Download Xingqiao-2002/MuMOInstruct-Image-SMILES-Opt from Hugging Face Hub,
+"""Download Xingqiao-2002/molecular-optimization from Hugging Face Hub,
 extract image tar shards, and materialize local JSONLs ready for ms-swift SFT & inference."""
 from __future__ import annotations
 
@@ -12,7 +12,7 @@ import time
 
 from huggingface_hub import snapshot_download
 
-DEFAULT_REPO = "Xingqiao-2002/MuMOInstruct-Image-SMILES-Opt"
+DEFAULT_REPO = "Xingqiao-2002/molecular-optimization"
 
 
 def rewrite_jsonl(src_path: Path, dst_path: Path, data_root: Path, is_gz: bool) -> int:
