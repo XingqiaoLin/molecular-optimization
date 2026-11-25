@@ -1,0 +1,9 @@
+# Isolated oracle environment for scripts/mumo_property_oracles.py and scripts/parallel_oracles.py
+# Install in a separate conda/venv so admet-ai==1.3.1 and chemprop==1.6.1 do not conflict with training packages.
+admet-ai==1.3.1
+chemprop==1.6.1
+rdkit
+scikit-learn
+networkx
+numpy
+pandas

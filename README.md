@@ -1,12 +1,12 @@
 # molecular-optimization
 
-Plain `Image + SMILES` multimodal Supervised Fine-Tuning (SFT) and inference codebase for multi-objective molecular optimization with **Qwen3.5-4B** (`ms-swift`, non-thinking mode).
+Plain `Image + SMILES` multimodal Supervised Fine-Tuning (SFT), inference, and evaluation codebase for multi-objective molecular optimization with **Qwen3.5-4B** (`ms-swift`, non-thinking mode).
 
 ## Hosted Resources on Hugging Face (Private Organization: `COBB2035-Final`)
 
 | Resource | Hugging Face Repo | Description |
 | --- | --- | --- |
-| **CPT PEFT LoRA** | [`COBB2035-Final/Qwen3.5-4B-CPT`](https://huggingface.co/COBB2035-Final/Qwen3.5-4B-CPT) | Continual Pre-Trained PEFT LoRA adapter (`r=64, alpha=128`, ~211 MB) on `Qwen/Qwen3.5-4B` |
+| **CPT PEFT LoRA** | [`COBB2035-Final/Qwen3.5-4B-CPT`](https://huggingface.co/COBB2035-Final/Qwen3.5-4B-CPT) | Continual Pre-Trained PEFT LoRA adapter (`r=64, alpha=128`, ~210 MiB) on `Qwen/Qwen3.5-4B` |
 | **Optimization LoRA (`checkpoint-23290`)** | [`COBB2035-Final/molecular-optimization`](https://huggingface.co/COBB2035-Final/molecular-optimization) | 1-epoch (`23,290` steps) SFT LoRA adapter (`r=64, alpha=128`) |
 | **SFT + Test Dataset** | [`COBB2035-Final/molecular-optimization` (dataset)](https://huggingface.co/datasets/COBB2035-Final/molecular-optimization) | `745,260` train / `82,837` valid / `2,048` val subset / `44,318` test + `192,996` RDKit PNGs + `csv/{train,val,test}.csv` |
 
@@ -16,15 +16,15 @@ Plain `Image + SMILES` multimodal Supervised Fine-Tuning (SFT) and inference cod
 
 ### Clean Test Set (`n = 44,318`, greedy@1)
 - **Validity**: `96.10%`
-- **Objective Success (strict two-decimal)**: **`49.78%`** (`seen`: `52.88%`, `unseen`: `46.67%`)
+- **Objective Success**: **`49.78%`** (`seen`: `52.88%`, `unseen`: `46.67%`)
 - **Mean Morgan Tanimoto Similarity (valid)**: `0.6399`
 - **Strict `<SMILES>...</SMILES>` Tag Rate**: `99.90%`
 
 ### 5 IND `seen` Tasks (`n = 2,496`, `beam=20` best-of-20)
-| Criterion | BDP | BDQ | BPQ | DPQ | BDPQ | 5-Task Mean |
+| Model | BDP | BDQ | BPQ | DPQ | BDPQ | 5-Task Mean |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| **Raw (GeLLMO protocol)** | `94.0%` | `95.4%` | `98.8%` | `82.6%` | `71.3%` | **`88.4%`** |
-| **Two-decimal (strict)** | `85.4%` | `90.2%` | `98.6%` | `65.3%` | `57.5%` | **`79.4%`** |
+| GeLLM3O-P(4) Mistral | `81.4%` | `82.6%` | `96.2%` | `66.6%` | `57.4%` | `76.8%` |
+| **Ours (`checkpoint-23290`)** | **`94.0%`** | **`95.4%`** | **`98.8%`** | **`82.6%`** | **`71.3%`** | **`88.4%`** |
 
 ---
 
@@ -79,7 +79,7 @@ bash scripts/train_sft.sh
 
 ---
 
-## 4. Inference & Output Verification
+## 4. Inference & Evaluation
 
 All inference scripts default to `--base Qwen/Qwen3.5-4B --cpt-lora COBB2035-Final/Qwen3.5-4B-CPT --adapter COBB2035-Final/molecular-optimization` (merging the CPT LoRA on the fly). If you already ran `prepare_base_model.py`, pass `--base ./models/qwen35_4b_cpt --cpt-lora ""` instead.
 
@@ -107,7 +107,9 @@ wait
 python scripts/verify_outputs.py --data ./data/test.jsonl --predictions ./runs/eval_greedy
 ```
 
-### C. 5 IND Tasks `beam=20` Inference (`2,496` rows, 4-GPU sharded)
+### C. 5 IND Tasks `beam=20` Inference & Full Oracle Evaluation (`2,496` rows)
+
+**Step 1 — Generate 20 beam candidates per molecule (4-GPU sharded):**
 ```bash
 for i in 0 1 2 3; do
   CUDA_VISIBLE_DEVICES=$i python scripts/infer_beam20.py \
@@ -115,10 +117,34 @@ for i in 0 1 2 3; do
     --cpt-lora COBB2035-Final/Qwen3.5-4B-CPT \
     --adapter COBB2035-Final/molecular-optimization \
     --data ./data/test.jsonl \
-    --output ./runs/eval_beam20 \
+    --output ./runs/eval_beam20/preds \
     --rank $i --world 4 --batch-size 16 --beams 20 --setting seen &
 done
 wait
+```
 
-python scripts/verify_outputs.py --data ./data/test.jsonl --predictions ./runs/eval_beam20
+**Step 2 — Run parallel 6-property oracle scoring (in an isolated oracle environment):**
+```bash
+# One-time setup: clone GeLLMO reference oracle assets and create an isolated oracle env
+git clone https://github.com/ninglab/GeLLMO.git third_party/GeLLMO
+# conda create -n mumo_oracle python=3.10 -y && conda activate mumo_oracle
+# pip install -r requirements-oracle.txt
+
+python scripts/parallel_oracles.py \
+  --gellmo-dir ./third_party/GeLLMO \
+  --data ./data/test.jsonl \
+  --predictions ./runs/eval_beam20/preds \
+  --output ./runs/eval_beam20/oracles.json \
+  --workers 16 --gpus "0,1,2,3" --batch-size 128
+```
+
+**Step 3 — Compute 5-task IND `best-of-20` Success Rate:**
+```bash
+python scripts/score_ind_tasks.py \
+  --data ./data/test.jsonl \
+  --predictions ./runs/eval_beam20/preds \
+  --oracles ./runs/eval_beam20/oracles.json \
+  --output ./runs/eval_beam20/ind_metrics.json \
+  --setting seen --raw \
+  --label "checkpoint-23290 beam20 best-of-20"
 ```

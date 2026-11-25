@@ -4,6 +4,7 @@ __pycache__/
 .env
 data/
 models/
+third_party/
 runs/
 outputs/
 checkpoints/
