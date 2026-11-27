@@ -40,7 +40,8 @@ def embed_one(args: tuple[str, int, int]) -> tuple | None:
         # fall back to unconstrained random coordinates
         params.useRandomCoords = True
         if AllChem.EmbedMolecule(mol, params) != 0:
-            return (smiles, None, None, None, "embed_fail")
+            # keep the real formal charge even with no geometry, so the column stays truthful
+            return (smiles, None, None, Chem.GetFormalCharge(mol), "embed_fail")
     try:
         if AllChem.MMFFOptimizeMolecule(mol, maxIters=max_iters) != 0:
             status = "mmff_fail"
@@ -95,7 +96,8 @@ def main() -> None:
                 continue
             smi, numbers, coords, charge, status = row
             if numbers is None:
-                keep_smiles.append(smi); natoms.append(0); charges.append(0); statuses.append(status)
+                keep_smiles.append(smi); natoms.append(0)
+                charges.append(charge if charge is not None else 0); statuses.append(status)
                 continue
             keep_smiles.append(smi); natoms.append(len(numbers)); charges.append(charge); statuses.append(status)
             nums.append(numbers); crds.append(coords)
