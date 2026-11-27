@@ -59,6 +59,20 @@ def main() -> None:
     parser.add_argument("--max-new-tokens", type=int, default=256)
     parser.add_argument("--setting", default="seen", choices=["seen", "unseen", "both"])
     parser.add_argument("--limit", type=int, default=0)
+    parser.add_argument(
+        "--image-mode",
+        default="real",
+        choices=["real", "blank", "mismatch"],
+        help="real: the molecule's own depiction (control). blank: a white image of identical "
+             "size. mismatch: a different molecule's depiction. Blank vs real tests whether the "
+             "image is read at all; mismatch vs blank tests whether a WRONG image actively "
+             "misleads, separating 'ignores the image' from 'uses the image'.",
+    )
+    parser.add_argument("--mismatch-seed", type=int, default=0,
+                        help="Seed for the deterministic mismatch pairing")
+    parser.add_argument("--per-task-limit", type=int, default=0,
+                        help="Keep at most N molecules per task (applied BEFORE sharding, so "
+                             "every worker agrees on the subsample)")
     args = parser.parse_args()
 
     args.output.mkdir(parents=True, exist_ok=True)
@@ -66,7 +80,8 @@ def main() -> None:
     if destination.exists():
         raise FileExistsError(destination)
 
-    policy = f"beam{args.beams}_best_of_{args.beams}_{args.max_new_tokens}_tokens_image_smiles"
+    policy = (f"beam{args.beams}_best_of_{args.beams}_{args.max_new_tokens}_tokens"
+              f"_image_smiles_img-{args.image_mode}")
     torch.set_num_threads(2)
     processor = AutoProcessor.from_pretrained(args.base)
     processor.tokenizer.padding_side = "left"
@@ -80,21 +95,48 @@ def main() -> None:
                 delattr(model, attr)
     model = PeftModel.from_pretrained(model, args.adapter).eval()
 
-    rows = []
-    matched = 0
+    # Build the FULL matched set first. The mismatch pairing and any per-task subsample must be
+    # identical across workers, so both are computed globally before sharding -- deriving them
+    # from a worker's own slice would make results depend on --world.
+    all_rows = []
     for line in args.data.open():
         row = json.loads(line)
         if row.get("task") not in IND_TASKS:
             continue
         if args.setting != "both" and row.get("instr_setting") != args.setting:
             continue
-        if matched % args.world == args.rank:
-            rows.append(row)
-        matched += 1
+        all_rows.append(row)
+
+    if args.per_task_limit:
+        per_task: dict[str, int] = {}
+        kept = []
+        for row in all_rows:                      # file order; deterministic
+            n = per_task.get(row["task"], 0)
+            if n < args.per_task_limit:
+                per_task[row["task"]] = n + 1
+                kept.append(row)
+        all_rows = kept
+
+    # Deterministic derangement: a seeded shuffle, then each id points at the next one in the
+    # cycle. Guarantees partner != self for n > 1 and is independent of shard layout.
+    mismatch_image: dict[str, str] = {}
+    if args.image_mode == "mismatch":
+        import random
+
+        by_id = {row["id"]: row["images"][0] for row in all_rows}
+        order = sorted(by_id)
+        if len(order) < 2:
+            raise ValueError("mismatch mode needs at least 2 rows")
+        random.Random(args.mismatch_seed).shuffle(order)
+        mismatch_image = {order[k]: by_id[order[(k + 1) % len(order)]] for k in range(len(order))}
+
+    rows = [row for i, row in enumerate(all_rows) if i % args.world == args.rank]
     if args.limit:
         rows = rows[: args.limit]
     if not rows:
         raise ValueError("empty IND inference shard")
+    print(json.dumps({"rank": args.rank, "image_mode": args.image_mode,
+                      "rows_this_worker": len(rows), "rows_total": len(all_rows)}), flush=True)
 
     eos = model.generation_config.eos_token_id
     eos_ids = set(eos if isinstance(eos, list) else [eos])
@@ -113,8 +155,21 @@ def main() -> None:
         images = []
         for row in sub_batch:
             for path in row["images"]:
+                # Always read the real image's size first: Qwen-VL turns an image into a
+                # size-dependent number of patch tokens, so a substitute of different
+                # dimensions would change the token count and confound the comparison.
                 with Image.open(path) as img:
-                    images.append(img.convert("RGB"))
+                    real_size = img.size
+                    if args.image_mode == "real":
+                        images.append(img.convert("RGB"))
+                        continue
+                if args.image_mode == "blank":
+                    images.append(Image.new("RGB", real_size, (255, 255, 255)))
+                else:  # mismatch
+                    with Image.open(mismatch_image[row["id"]]) as other:
+                        other = other.convert("RGB")
+                        images.append(other if other.size == real_size
+                                      else other.resize(real_size, Image.BICUBIC))
         inputs = processor(text=texts, images=images, padding=True, return_tensors="pt").to("cuda:0")
         with torch.autocast("cuda", dtype=torch.bfloat16):
             generated = model.generate(
@@ -164,6 +219,7 @@ def main() -> None:
                                 "prediction": prediction,
                                 "hit_max_new_tokens": not stopped,
                                 "decode_policy": policy,
+                                "image_mode": args.image_mode,
                             },
                             ensure_ascii=False,
                         )
