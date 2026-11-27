@@ -44,7 +44,8 @@ def main() -> None:
     ap.add_argument("--radius", type=int, default=2)
     ap.add_argument("--fp-size", type=int, default=2048)
     ap.add_argument("--out", type=Path, default=Path("docs/artifacts/image_pull.json"))
-    ap.add_argument("--scripts", type=Path, default=Path(__file__).resolve().parent)
+    ap.add_argument("--scripts", type=Path, default=Path(__file__).resolve().parent.parent,
+                    help="Where to import the shared oracle helpers from (the scripts/ dir)")
     args = ap.parse_args()
 
     sys.path.insert(0, str(args.scripts))

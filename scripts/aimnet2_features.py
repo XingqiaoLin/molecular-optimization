@@ -17,6 +17,16 @@ and for a localized per-atom descriptor the pre-Coulomb quantity is arguably the
 
 Molecules are bucketed by atom count before batching so padding waste stays low.
 Shards are written incrementally and the run is resumable.
+
+PADDING: batches are assembled on a padded (B, width) grid for the optimizer's convenience,
+but padded slots are stripped before the model ever sees them -- `call_padded` hands AIMNet2 a
+flat atom list plus `mol_idx`. This is required for correctness. Zero-filled padding put every
+padded slot at (0, 0, 0), so any batch with two or more of them contained a pair at zero
+separation; the pairwise terms produced NaN which propagated into real atoms. In the relaxation
+path the failure was silent, because `max_f < fmax` is False for NaN, so the molecule dropped
+out of the active set on step 1 and was written out as converged. Fixed 2026-11-27; a
+non-finite guard now also forces relax_converged=False and warns, so a recurrence cannot be
+silent.
 """
 from __future__ import annotations
 
@@ -32,6 +42,55 @@ from tqdm import tqdm
 
 from aimnet.calculators import AIMNet2Calculator
 from aimnet.calculators.calculator import NeighborOverflowError
+
+
+def flat_batch(inp: dict, mask: torch.Tensor) -> tuple[dict, torch.Tensor]:
+    """Padded (B, W) batch -> AIMNet2 flat/`mol_idx` batch with padded slots removed.
+
+    `mol_idx` is ascending by construction (row-major over the padded grid), which is what
+    the model's segment reductions assume.
+    """
+    numbers = inp["numbers"]
+    B, W = numbers.shape
+    sel = mask.reshape(-1)
+    mol_idx = torch.arange(B, device=numbers.device).unsqueeze(1).expand(B, W).reshape(-1)[sel]
+    return {
+        "coord": inp["coord"].reshape(-1, 3)[sel],
+        "numbers": numbers.reshape(-1)[sel],
+        "mol_idx": mol_idx,
+        "charge": inp["charge"],
+    }, sel
+
+
+def unflatten(flat: torch.Tensor, sel: torch.Tensor, b: int, w: int) -> torch.Tensor:
+    """Scatter a flat per-real-atom tensor back onto the (B, W, ...) grid; padding stays 0."""
+    out = flat.new_zeros((b * w,) + tuple(flat.shape[1:]))
+    out[sel] = flat
+    return out.view((b, w) + tuple(flat.shape[1:]))
+
+
+def call_padded(calc, inp: dict, mask: torch.Tensor, forces: bool = False) -> tuple[dict, torch.Tensor]:
+    """Evaluate a padded batch WITHOUT ever handing padding to the model.
+
+    This is a correctness fix, not an optimization. Padded slots were zero-filled, so every
+    padded slot sat at exactly (0, 0, 0): with two or more of them in a batch, a pair is at
+    zero separation, the pairwise 1/r terms blow up, and the NaN propagates into the real
+    atoms' forces and charges. In the relaxation path it also produced a *silent* failure --
+    `max_f < fmax` is False for NaN, so the molecule left the active set on step 1 and was
+    recorded as converged. Feeding a flat atom list plus `mol_idx` removes padded slots
+    entirely, so the degenerate pair cannot exist.
+
+    Returns (outputs scattered back onto the padded grid, the flat-selection mask).
+    """
+    b, w = inp["numbers"].shape
+    flat, sel = flat_batch(inp, mask)
+    out = calc(flat, forces=forces)
+    res = {"energy": out["energy"].detach()}
+    if "charges" in out:
+        res["charges"] = unflatten(out["charges"].detach(), sel, b, w)
+    if forces:
+        res["forces"] = unflatten(out["forces"].detach(), sel, b, w)
+    return res, sel
 
 
 def ase_relax(calc, inp: dict, mask: torch.Tensor, max_steps: int, fmax: float,
@@ -117,9 +176,9 @@ def lbfgs_relax(calc, inp: dict, mask: torch.Tensor, max_steps: int, fmax: float
 
     for step in range(max_steps):
         with torch.enable_grad():
-            out = calc({**inp, "coord": coord}, forces=True)
-        forces = out["forces"].detach() * m3
-        energy = out["energy"].detach()
+            out, _ = call_padded(calc, {**inp, "coord": coord}, mask, forces=True)
+        forces = out["forces"] * m3
+        energy = out["energy"]
         max_f = forces.norm(dim=-1).masked_fill(~mask, 0.0).max(dim=1).values
 
         if e_init is None:
@@ -204,9 +263,9 @@ def fire_relax(calc, inp: dict, mask: torch.Tensor, max_steps: int, fmax: float,
 
     for step in range(max_steps):
         with torch.enable_grad():
-            out = calc({**inp, "coord": coord}, forces=True)
-        forces = out["forces"].detach() * m3
-        energy = out["energy"].detach()
+            out, _ = call_padded(calc, {**inp, "coord": coord}, mask, forces=True)
+        forces = out["forces"] * m3
+        energy = out["energy"]
         fnorm = forces.norm(dim=-1)                      # (B, N)
         fnorm = fnorm.masked_fill(~mask, 0.0)
         max_f = fnorm.max(dim=1).values                  # (B,)
@@ -355,6 +414,7 @@ def main() -> None:
 
     nonlocal_warn = [None]   # one-shot warning if the atomic-energy layout is unexpected
     energy_checked = [False]  # verify sum(atomic) == total once, then stop paying for it
+    nonfinite = [0]           # molecules whose relaxed geometry came back non-finite
 
     t_start = time.monotonic()
     n_done = 0
@@ -412,8 +472,8 @@ def main() -> None:
                 "numbers": torch.tensor(nums, device=args.device),
                 "charge": torch.tensor([float(charge_all[i]) for i in batch], device=args.device),
             }
+            atom_mask = inp["numbers"] > 0
             if args.relax:
-                atom_mask = inp["numbers"] > 0
                 relax_fn = {"lbfgs": lbfgs_relax, "fire": fire_relax,
                             "ase-lbfgs": ase_relax}[args.optimizer]
                 if args.optimizer == "lbfgs":
@@ -429,9 +489,16 @@ def main() -> None:
                 inp = {**inp, "coord": rlx["coord"]}
                 disp = ((rlx["coord"] - start) * atom_mask.unsqueeze(-1)).pow(2).sum(-1)
                 rmsd = (disp.sum(1) / atom_mask.sum(1).clamp_min(1)).sqrt().cpu().numpy()
+                finite = torch.isfinite(rlx["coord"]).all(-1).all(-1).cpu().numpy()
+                if not finite.all():
+                    nonfinite[0] += int((~finite).sum())
+                    bar.write(f"[aimnet2] WARNING: {int((~finite).sum())} molecule(s) relaxed to a "
+                              f"non-finite geometry in this batch (width={width}); marked "
+                              f"relax_converged=False")
                 for row, i in enumerate(batch):
                     relax_info[i] = (
-                        bool(rlx["converged"][row]), int(rlx["steps"][row]), float(rmsd[row]),
+                        bool(rlx["converged"][row] and finite[row]),
+                        int(rlx["steps"][row]), float(rmsd[row]),
                         float(rlx["energy_initial"][row]), float(rlx["energy_final"][row]),
                         float(rlx["max_force_initial"][row]), float(rlx["max_force_final"][row]),
                     )
@@ -439,49 +506,43 @@ def main() -> None:
             # forces require autograd, so inference_mode must be skipped in that path
             if args.forces:
                 with torch.enable_grad():
-                    out = calc(inp, forces=True)
+                    out, sel = call_padded(calc, inp, atom_mask, forces=True)
             else:
                 with torch.inference_mode():
-                    out = calc(inp)
+                    out, sel = call_padded(calc, inp, atom_mask)
             q = out["charges"].float().cpu().numpy()
             e_tot = out["energy"].float().cpu().numpy()
-            f_all = out["forces"].detach().float().cpu().numpy() if args.forces else None
-            # The model flattens molecules internally and make_nbmat appends one padding row,
-            # so the captured tensor is (B*width,) or (B*width + 1,), not (B, width).
+            f_all = out["forces"].float().cpu().numpy() if args.forces else None
+            # The tap sees the model's own flat atom list, which is now exactly our real
+            # atoms (no padded slots are sent at all); make_nbmat still appends one padding
+            # row, so the captured tensor is (n_real,) or (n_real + 1,).
+            sel_np = sel.cpu().numpy()
+            n_real = int(sel_np.sum())
             e_atom = tap.value.float().cpu().numpy() if tap.value is not None else None
             if e_atom is not None:
                 flat = e_atom.reshape(-1)
-                expected = len(batch) * width
-                if flat.size == expected + 1:
-                    flat = flat[:expected]
-                elif flat.size != expected:
+                if flat.size == n_real + 1:
+                    flat = flat[:n_real]
+                elif flat.size != n_real:
                     nonlocal_warn[0] = (f"unexpected atomic-energy layout: got {flat.size}, "
-                                        f"expected {expected} or {expected + 1}; "
+                                        f"expected {n_real} or {n_real + 1}; "
                                         f"atomic_energy will be omitted")
                     flat = None
-                e_atom = flat.reshape(len(batch), width) if flat is not None else None
-                # Layout check: padded slots must be exactly zero. If the flat->(B,width)
-                # mapping were misaligned, real-atom energies would bleed into them.
-                # NOTE: sum(atomic) != total_energy by ~2 eV, and that is correct --
-                # outputs.srcoulomb and D3 dispersion are added AFTER outputs.atomic_sum,
-                # so atomic_energy carries the local MLP+shift part only.
+                if flat is None:
+                    e_atom = None
+                else:
+                    grid = np.zeros(len(batch) * width, dtype=np.float32)
+                    grid[sel_np] = flat
+                    e_atom = grid.reshape(len(batch), width)
+                # Consistency check, once per run. sum(atomic) != total_energy by ~2 eV and
+                # that is correct -- outputs.srcoulomb and D3 dispersion are applied AFTER
+                # outputs.atomic_sum, so atomic_energy is the local MLP+shift part only.
                 if e_atom is not None and not energy_checked[0]:
                     energy_checked[0] = True
-                    pad = np.ones_like(e_atom)
-                    for r, j in enumerate(batch):
-                        pad[r, : int(natoms[j])] = 0.0
-                    leak = float(np.abs(e_atom * pad).max()) if pad.any() else 0.0
-                    real = 1.0 - pad
-                    e_gap = float(np.abs((e_atom * real).sum(1) - e_tot).mean())
-                    if leak > 1e-6:
-                        nonlocal_warn[0] = (
-                            f"atomic energy leaked into padded slots (max {leak:.3e} eV) -- "
-                            f"flat->(B,width) mapping is misaligned, treat atomic_energy "
-                            f"as UNVALIDATED")
-                    else:
-                        bar.write(f"[aimnet2] atomic-energy layout verified (padding leak "
-                                  f"{leak:.1e} eV; mean |sum(atomic) - total| = {e_gap:.2f} eV "
-                                  f"= srcoulomb + D3, expected)")
+                    e_gap = float(np.abs(e_atom.sum(1) - e_tot).mean())
+                    bar.write(f"[aimnet2] atomic energies: {n_real} real atoms, no padded slots "
+                              f"sent to the model; mean |sum(atomic) - total| = {e_gap:.2f} eV "
+                              f"= srcoulomb + D3, expected)")
             for row, i in enumerate(batch):
                 n = int(natoms[i])
                 out_charges[i] = q[row, :n].astype(np.float32)
@@ -561,6 +622,10 @@ def main() -> None:
     bar.close()
     if nonlocal_warn[0]:
         print(f"[aimnet2] WARNING: {nonlocal_warn[0]}", flush=True)
+    if nonfinite[0]:
+        print(f"[aimnet2] WARNING: {nonfinite[0]} molecule(s) relaxed to a non-finite geometry "
+              f"and are marked relax_converged=False -- investigate before using them",
+              flush=True)
     print(f"[aimnet2] DONE {n_done} molecules in {(time.monotonic()-t_start)/60:.1f} min", flush=True)
 
 

@@ -5,18 +5,20 @@ Relaxes the same molecules with ase-lbfgs (reference), lbfgs and fire, then repo
 agreement in final energy and geometry. Agreement to within optimizer tolerance means the
 batched implementations are trustworthy; disagreement means there is a bug in them.
 
-    python scripts/compare_relax.py --conf-dir <dir> --n 200 --device cuda:0
+    python scripts/relax_tests/compare_relax.py --conf-dir <dir> --n 200 --device cuda:0
 """
 from __future__ import annotations
 
 import argparse
 from pathlib import Path
+import sys
 import time
 
 import numpy as np
 import torch
 
-from aimnet2_features import AtomicEnergyTap, ase_relax, fire_relax, lbfgs_relax  # noqa: F401
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))   # scripts/ is the sibling dir
+from aimnet2_features import AtomicEnergyTap, ase_relax, fire_relax, lbfgs_relax  # noqa: E402,F401
 from aimnet.calculators import AIMNet2Calculator
 
 
