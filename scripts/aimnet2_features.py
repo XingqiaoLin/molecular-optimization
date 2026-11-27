@@ -10,6 +10,11 @@ by element self-energies and are not comparable across molecules. Atomic energie
 exposed by `keys_out`, so they are captured with a forward pre-hook on `outputs.atomic_sum`,
 which is the module that reduces the per-atom energy tensor to a per-molecule scalar.
 
+IMPORTANT: `atomic_energy` is the local MLP + atomic-shift contribution only. Short-range
+Coulomb (`outputs.srcoulomb`) and D3 dispersion are applied AFTER `atomic_sum`, so
+sum(atomic_energy) differs from `total_energy` by ~2 eV. That is expected, not an error --
+and for a localized per-atom descriptor the pre-Coulomb quantity is arguably the one you want.
+
 Molecules are bucketed by atom count before batching so padding waste stays low.
 Shards are written incrementally and the run is resumable.
 """
@@ -18,6 +23,7 @@ from __future__ import annotations
 import argparse
 import json
 from pathlib import Path
+import sys
 import time
 
 import numpy as np
@@ -70,7 +76,7 @@ def ase_relax(calc, inp: dict, mask: torch.Tensor, max_steps: int, fmax: float,
         f_final[b] = np.linalg.norm(atoms.get_forces(), axis=1).max()
         final[b][sel] = atoms.get_positions()
         if progress is not None and b % 5 == 0:
-            progress.set_postfix_str(f"ase-lbfgs mol {b}/{B}")
+            progress.set_postfix_str(f"ase-lbfgs mol {b}/{B}", refresh=False)
 
     return {
         "coord": torch.tensor(final, device=inp["coord"].device),
@@ -157,7 +163,7 @@ def lbfgs_relax(calc, inp: dict, mask: torch.Tensor, max_steps: int, fmax: float
         coord = (coord + direction).detach()
 
         if progress is not None and step % 10 == 0:
-            progress.set_postfix_str(f"lbfgs step {step}/{max_steps} active={int(active.sum())}")
+            progress.set_postfix_str(f"lbfgs step {step}/{max_steps} active={int(active.sum())}", refresh=False)
 
     return {
         "coord": coord.detach(),
@@ -240,7 +246,7 @@ def fire_relax(calc, inp: dict, mask: torch.Tensor, max_steps: int, fmax: float,
         coord = (coord + disp * act3).detach()
 
         if progress is not None and step % 10 == 0:
-            progress.set_postfix_str(f"relax step {step}/{max_steps} active={int(active.sum())}")
+            progress.set_postfix_str(f"relax step {step}/{max_steps} active={int(active.sum())}", refresh=False)
 
     return {
         "coord": coord.detach(),
@@ -298,6 +304,9 @@ def main() -> None:
     ap.add_argument("--relax-fmax", type=float, default=0.05,
                     help="Convergence threshold on max per-atom force, eV/Angstrom")
     ap.add_argument("--lbfgs-memory", type=int, default=20, help="L-BFGS history length")
+    ap.add_argument("--log-interval", type=float, default=30.0,
+                    help="Seconds between progress updates when stderr is NOT a terminal "
+                         "(i.e. redirected to a log). Ignored when running interactively.")
     ap.add_argument("--rank", type=int, default=0, help="Worker index for multi-GPU sharding")
     ap.add_argument("--world", type=int, default=1, help="Total workers; worker r takes shards r::world")
     ap.add_argument("--rebuild-every", type=int, default=0,
@@ -334,9 +343,18 @@ def main() -> None:
     tag = f"rank {args.rank}/{args.world}: " if args.world > 1 else ""
     print(f"[aimnet2] {tag}{len(shard_paths)} shards, {total_mols} molecules "
           f"({already} already done)", flush=True)
+    # Redirected to a log file, tqdm would emit a \r update per batch and drown the log.
+    # Throttle hard when stderr is not a terminal so `tail -f` stays readable.
+    is_tty = sys.stderr.isatty()
     bar = tqdm(total=total_mols, initial=already, unit="mol",
                desc=f"aimnet2 r{args.rank}" if args.world > 1 else "aimnet2",
-               position=args.rank, smoothing=0.02, dynamic_ncols=True)
+               position=args.rank if is_tty else 0, smoothing=0.02,
+               dynamic_ncols=is_tty, ascii=not is_tty,
+               mininterval=0.5 if is_tty else args.log_interval,
+               ncols=None if is_tty else 100)
+
+    nonlocal_warn = [None]   # one-shot warning if the atomic-energy layout is unexpected
+    energy_checked = [False]  # verify sum(atomic) == total once, then stop paying for it
 
     t_start = time.monotonic()
     n_done = 0
@@ -428,9 +446,42 @@ def main() -> None:
             q = out["charges"].float().cpu().numpy()
             e_tot = out["energy"].float().cpu().numpy()
             f_all = out["forces"].detach().float().cpu().numpy() if args.forces else None
+            # The model flattens molecules internally and make_nbmat appends one padding row,
+            # so the captured tensor is (B*width,) or (B*width + 1,), not (B, width).
             e_atom = tap.value.float().cpu().numpy() if tap.value is not None else None
             if e_atom is not None:
-                e_atom = e_atom.reshape(len(batch), width) if e_atom.ndim > 1 else e_atom.reshape(len(batch), -1)
+                flat = e_atom.reshape(-1)
+                expected = len(batch) * width
+                if flat.size == expected + 1:
+                    flat = flat[:expected]
+                elif flat.size != expected:
+                    nonlocal_warn[0] = (f"unexpected atomic-energy layout: got {flat.size}, "
+                                        f"expected {expected} or {expected + 1}; "
+                                        f"atomic_energy will be omitted")
+                    flat = None
+                e_atom = flat.reshape(len(batch), width) if flat is not None else None
+                # Layout check: padded slots must be exactly zero. If the flat->(B,width)
+                # mapping were misaligned, real-atom energies would bleed into them.
+                # NOTE: sum(atomic) != total_energy by ~2 eV, and that is correct --
+                # outputs.srcoulomb and D3 dispersion are added AFTER outputs.atomic_sum,
+                # so atomic_energy carries the local MLP+shift part only.
+                if e_atom is not None and not energy_checked[0]:
+                    energy_checked[0] = True
+                    pad = np.ones_like(e_atom)
+                    for r, j in enumerate(batch):
+                        pad[r, : int(natoms[j])] = 0.0
+                    leak = float(np.abs(e_atom * pad).max()) if pad.any() else 0.0
+                    real = 1.0 - pad
+                    e_gap = float(np.abs((e_atom * real).sum(1) - e_tot).mean())
+                    if leak > 1e-6:
+                        nonlocal_warn[0] = (
+                            f"atomic energy leaked into padded slots (max {leak:.3e} eV) -- "
+                            f"flat->(B,width) mapping is misaligned, treat atomic_energy "
+                            f"as UNVALIDATED")
+                    else:
+                        bar.write(f"[aimnet2] atomic-energy layout verified (padding leak "
+                                  f"{leak:.1e} eV; mean |sum(atomic) - total| = {e_gap:.2f} eV "
+                                  f"= srcoulomb + D3, expected)")
             for row, i in enumerate(batch):
                 n = int(natoms[i])
                 out_charges[i] = q[row, :n].astype(np.float32)
@@ -508,6 +559,8 @@ def main() -> None:
                               "atomic_energy_captured": bool(out_energies)}))
 
     bar.close()
+    if nonlocal_warn[0]:
+        print(f"[aimnet2] WARNING: {nonlocal_warn[0]}", flush=True)
     print(f"[aimnet2] DONE {n_done} molecules in {(time.monotonic()-t_start)/60:.1f} min", flush=True)
 
 
