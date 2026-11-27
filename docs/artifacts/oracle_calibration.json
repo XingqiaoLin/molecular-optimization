@@ -1,0 +1,68 @@
+{
+  "metadata": {
+    "version": "gellmo-admet1.3.1-chemprop1.6.1-svc018-nx25-compat-v2",
+    "properties": [
+      "qed",
+      "plogp",
+      "drd2",
+      "bbbp",
+      "hia",
+      "mutagenicity"
+    ],
+    "rdkit": "2026.09.2",
+    "packages": {
+      "admet-ai": "1.3.1",
+      "chemprop": "1.6.1",
+      "numpy": "1.26.4",
+      "scikit-learn": "1.7.2",
+      "networkx": "3.4.2"
+    },
+    "plogp_cycle_policy": "NetworkX 2.x set.pop component roots",
+    "asset_sha256": {
+      "clf_py36.pkl": "dbc473fca922c834dbaee6eaba832caaff26d4f891734078fb1af359a111100f",
+      "fpscores.pkl.gz": "10dcef9340c873e7b987924461b0af5365eb8dd96be607203debe8ddf80c1e73",
+      "model_0.pt": "2b6093958103bf0876f75599a94aee6ec7848ac4bed22b39201e63071833cdfe",
+      "model_1.pt": "7ef5ab57bc28c2b3ed13b08ddf8e6a201135abd98456c0eef3b4af1baad71254",
+      "model_2.pt": "7e68e5b08587f6fe99cc794bd37e359a9bed28b2d95486ed50016be85c1ac42d",
+      "model_3.pt": "cd5e074bb000ce615673448333a92ce71fdda05d72b0bf2d4caedb881841c341",
+      "model_4.pt": "0142b80c70f175a1275cce98904658d17cabafa42cdfe197ecc090d7c11d9640"
+    }
+  },
+  "calibration": {
+    "pass": true,
+    "reference": "bbbp+drd2+qed-props.csv",
+    "properties": {
+      "qed": {
+        "n": 64,
+        "max_error": 0.0,
+        "within_tolerance": 1.0
+      },
+      "plogp": {
+        "n": 64,
+        "max_error": 0.0,
+        "within_tolerance": 1.0
+      },
+      "drd2": {
+        "n": 64,
+        "max_error": 0.0,
+        "within_tolerance": 1.0
+      },
+      "bbbp": {
+        "n": 64,
+        "max_error": 0.0,
+        "within_tolerance": 1.0
+      },
+      "hia": {
+        "n": 64,
+        "max_error": 0.0,
+        "within_tolerance": 1.0
+      },
+      "mutagenicity": {
+        "n": 64,
+        "max_error": 0.010000000000000009,
+        "within_tolerance": 1.0
+      }
+    }
+  },
+  "values": {}
+}

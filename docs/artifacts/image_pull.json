@@ -1,0 +1,26 @@
+{
+  "n_paired": 2264,
+  "mismatch_seed": 0,
+  "fingerprint": "Morgan r=2 nBits=2048",
+  "tanimoto_to_partner": {
+    "real": 0.10850074656919256,
+    "mismatch": 0.18630262182316204,
+    "mean_diff": 0.07780187525396946
+  },
+  "tanimoto_to_true_source": {
+    "real": 0.6549937535110535,
+    "mismatch": 0.5660941554327705
+  },
+  "exact_partner_emissions": {
+    "real": 0,
+    "mismatch": 14
+  },
+  "frac_moved_closer_to_partner": 0.5817137809187279,
+  "wilcoxon_p_mismatch_gt_real": 9.300859443531099e-66,
+  "ttest_rel_p": 3.992092804191692e-76,
+  "excluding_exact_emissions": {
+    "n": 2250,
+    "mean_diff": 0.0726319993623522,
+    "wilcoxon_p": 4.300347301194728e-63
+  }
+}

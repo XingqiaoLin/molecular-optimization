@@ -9,3 +9,4 @@ runs/
 outputs/
 checkpoints/
 *.log
+docs/*.pdf
