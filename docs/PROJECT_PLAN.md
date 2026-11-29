@@ -482,6 +482,106 @@ adds anything the SMILES string does not already carry.
 
 ---
 
+### 4.4 Why are DPQ and BDPQ low? (Task 4e, 2026-11-29)
+
+Run on the **baseline arm** (`ablation/real`, SR 88.18%), not the §4.3 feature arm, so the
+numbers describe the model the poster leads with. `scripts/ablation_eval/failure_modes.py` →
+`docs/artifacts/failure_modes.json`. Success is recomputed from raw predictions with the same
+rule as `score_ind_tasks.py`, so the joint SR column reproduces the scorer exactly.
+
+Under best-of-20, "which objective blocked the failure" is ambiguous — different candidates fail
+on different objectives — so three readings are reported and they agree.
+
+**A. Marginal best-of-20**: did *any* of the 20 candidates improve that objective, ignoring what
+it did to the others. A ceiling for that property alone; always ≥ the joint SR.
+
+| task | joint SR | drd2 | bbbp | plogp | qed |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| BPQ (no drd2) | **98.8** | — | 99.6 | 98.8 | 99.4 |
+| BDP | 94.2 | **97.0** | 99.6 | 99.8 | — |
+| BDQ | 94.4 | **96.8** | 99.4 | — | 99.6 |
+| DPQ | 82.4 | **93.4** | — | 99.0 | 99.4 |
+| BDPQ | 71.1 | **83.8** | 99.2 | 98.4 | 99.2 |
+
+**B. Failure type.** *Unreachable* = some objective no beam improved. *Combination* = every
+objective reachable alone, never together.
+
+| task | fails | unreachable | combination |
+| --- | ---: | ---: | ---: |
+| BPQ | 6 | 6 (100%) | 0 (0%) |
+| BDP | 29 | 16 (55%) | 13 (45%) |
+| BDQ | 28 | 16 (57%) | 12 (43%) |
+| DPQ | 88 | 38 (43%) | 50 (57%) |
+| BDPQ | 144 | 89 (62%) | 55 (38%) |
+
+**C. Of the failures, % where NO beam improved that property** (rows exceed 100% when several
+objectives are unreachable at once).
+
+| task | fails | drd2 | bbbp | plogp | qed |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| BDP | 29 | **51.7** | 6.9 | 3.5 | — |
+| BDQ | 28 | **57.1** | 10.7 | — | 7.1 |
+| DPQ | 88 | **37.5** | — | 5.7 | 3.4 |
+| BDPQ | 144 | **56.2** | 2.8 | 5.6 | 2.8 |
+
+**D. Objectives short** — how far the best *single* candidate fell.
+
+| task | fails | 1 short | 2 short | 3+ short |
+| --- | ---: | ---: | ---: | ---: |
+| BDP | 29 | 28 (97%) | — | 1 (3%) |
+| BDQ | 28 | 25 (89%) | 1 (4%) | 2 (7%) |
+| DPQ | 88 | 86 (98%) | 1 (1%) | 1 (1%) |
+| BDPQ | 144 | 137 (95%) | 6 (4%) | 1 (1%) |
+
+**E. Conflict** — % of failures where each objective of the pair was met alone, but never by one
+and the same candidate.
+
+| task | drd2·plogp | drd2·qed | bbbp·drd2 | plogp·qed | bbbp·plogp | bbbp·qed |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| BDP | 20.7 | — | 13.8 | — | 3.5 | — |
+| BDQ | — | 17.9 | 17.9 | — | — | 3.6 |
+| DPQ | 17.1 | 20.4 | — | 6.8 | — | — |
+| BDPQ | 11.8 | 6.9 | 13.9 | 4.2 | 0.7 | 0.7 |
+
+**Finding: DRD2 is the bottleneck, in both failure modes, in every task that contains it.**
+Its marginal runs 1–15 points below every other objective, which sit at 98–100% throughout (A).
+It accounts for 37–57% of each task's failures while nothing else exceeds 11% (C). Every
+DRD2-containing pair conflicts at 7–21% against 0–7% for every pair without it (E). And across
+rows, the one task that omits DRD2 scores highest at 98.8% while the task combining it with three
+others scores lowest at 71.1%.
+
+This is a property of the benchmark, not of our model. `drd2` is a binary activity classifier —
+an SVM over ECFP fingerprints where most molecules sit near zero and improvement means hitting a
+specific pharmacophore. `bbbp`, `plogp` and `qed` are smooth graph descriptors that move under
+almost any small edit. MuMOInstruct's hard tasks are the ones containing the single
+needle-in-a-haystack objective, and any model is going to find them hard for the same reason.
+
+**The two low tasks are low for different reasons** — worth keeping separate on the poster. BDPQ
+is 62% unreachable: DRD2 frequently cannot be moved at all. DPQ is 57% *combination*: each
+objective is individually attainable and the model cannot land them on one molecule. Only BDPQ is
+a "hard property" story; DPQ is a trade-off story.
+
+**Failures are near-misses.** 89–98% of failed molecules had a candidate meeting all but one
+objective (D). The model is not flailing on these tasks; it loses a conjunction by one term.
+
+> **Hypothesis refuted, recorded deliberately.** §6 pre-registered the guess that plogp and QED
+> would fight each other (plogp rewards lipophilicity and ring count, QED penalises both). They
+> do not: that pair is 6.8% of DPQ failures and 4.2% of BDPQ's, the smallest non-zero entries in
+> E. The prediction was written before the analysis ran and is kept here rather than quietly
+> replaced.
+
+**Caveats.** BPQ has 6 failures, so every entry in its row moves by 17 points per molecule — it
+is in table B for completeness and should not be interpreted. All figures are IND/`seen`
+(n = 2,496) on the baseline arm; the §4.3 feature arm was not re-analysed, since its per-task
+numbers differ from the baseline by less than the noise McNemar already measured.
+
+**For the poster.** This converts "DPQ and BDPQ score lower" from an unexplained weakness into a
+statement about the benchmark: one of the six properties is categorically harder than the others,
+and the task ordering follows from which tasks include it. It costs no extra compute and is the
+only analysis here that says something about MuMOInstruct rather than about us.
+
+---
+
 ## 5. Risk register
 
 ### ✅ Closed (verified 2026-11-26)
@@ -546,7 +646,7 @@ IND tasks. GeLLM3O trains with 5 instruction paraphrases per task vs. our 2.16 �
 | A — Evaluation | ✅ done (partner). Headline SR in §4; outstanding artifact requests in §7. |
 | B — Modality ablation | ✅ done 11-27. Results in §4.1–§4.2. |
 | C / 4b — AIMNet2 features as input | ✅ done 11-29, **null**. Results in §4.3. |
-| C / 4e — Per-task failure modes | ⬜ **P1**, free — explains the low DPQ/BDPQ scores. |
+| C / 4e — Per-task failure modes | ✅ done 11-29. DRD2 is the bottleneck. Results in §4.4. |
 | C / 4c — AIMNet2 at evaluation | ⬜ **P2**, cheap — candidates and oracles already exist. |
 | C / 4d — No-image training arm | ⬜ **P3**, ~15–20 h unattended. Closes the last attribution hole. |
 | C / 4a — Region-module mini-ablation | ⚠️ dropped unless everything else lands early. |
@@ -556,9 +656,9 @@ IND tasks. GeLLM3O trains with 5 instruction paraphrases per task vs. our 2.16 �
 ### Remaining work
 
 Nine days to the poster (Dec 8). Ordered by expected value per GPU-hour, not by ambition:
-**4e first** (free, today), **4c second** (cheap, no training), **4d third** (one unattended
-overnight run), **4a dropped** unless everything else lands early. 4d and 4a compete for the same
-GPUs; 4e and 4c do not compete with anything.
+**4e** (free) ✅ done 11-29 → §4.4; **4c next** (cheap, no training); **4d third** (one
+unattended overnight run); **4a dropped** unless everything else lands early. 4d and 4a compete
+for the same GPUs; 4c does not compete with anything.
 
 > **⚠️ All six oracles are pure 2D graph functions** — `plogp` = Crippen MolLogP − SA score −
 > ring penalty; `qed` = RDKit 2D descriptors; `drd2` = SVM on ECFP; `bbbp`/`hia`/`mutagenicity` =
@@ -568,7 +668,13 @@ GPUs; 4e and 4c do not compete with anything.
 > (electronics correlate with the substructures the oracles key on); conformational strain does
 > not. Record this honestly in the supplement rather than letting a referee find it.
 
-**4e. Per-task failure modes** *(P1 — free, no GPU, runs on data already on disk).*
+**4e. Per-task failure modes** — ✅ **DONE (2026-11-29). See §4.4.** The pre-registered
+hypothesis below was **refuted**: the bottleneck is DRD2, not a plogp/QED trade-off. The original
+text is kept so the prediction stays on the record.
+
+*Plan as written, before the analysis ran (the two SR figures below are the §4.3 feature arm;
+§4.4 reports the baseline arm):*
+
 DPQ (83.0) and BDPQ (69.7) are the two low scores, and we currently report them without
 explaining them. BDPQ is a conjunction of four strict improvements, so a low number is expected;
 what is unknown is *which* property blocks each failure. The oracle values for all 49,920
@@ -820,6 +926,7 @@ Still open:
 | 11-29 | **Partner's checkpoint is a valid matched baseline** — train coverage is 100% and `--on-missing keep` preserves the row set, so the augmented data is row-for-row identical and only one training run was needed. |
 | 11-29 | **Priority for the last nine days: 4e → 4c → 4d, 4a dropped.** Ordered by expected value per GPU-hour. 4a is the only remaining item needing both an annotation pipeline and a training run. |
 | 11-29 | **4d (no-image training) is worth running but is not the priority.** §4.1 cannot rule out training-time scaffolding, so 4d is the only experiment that can — but with ViT and aligner frozen and the model already ignoring the image at inference, another null is the likely outcome. Run it on otherwise-idle GPUs; cut it first if they are contested. |
+| 11-29 | **4e done: DRD2 is the bottleneck, not a plogp/QED trade-off.** It accounts for 37–57% of failures in every task containing it; the one task without it scores highest (98.8%). BDPQ is 62% unreachable-objective failures, DPQ is 57% combination failures — the two low tasks are low for *different* reasons. §4.4. |
 
 ---
 
