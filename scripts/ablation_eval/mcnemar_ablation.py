@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import argparse
 import json
+from itertools import combinations
 from math import comb
 from pathlib import Path
 import sys
@@ -24,7 +25,8 @@ IND_TASKS = [
     "bbbp+drd2+plogp", "bbbp+drd2+qed", "bbbp+plogp+qed",
     "drd2+plogp+qed", "bbbp+drd2+plogp+qed",
 ]
-PAIRS = (("real", "blank"), ("real", "mismatch"), ("blank", "mismatch"))
+# Pairs are derived from --modes (combinations preserves the original
+# real/blank/mismatch order for the default three-arm ablation).
 
 
 def mcnemar_exact(succ_a: dict, succ_b: dict, ids: list) -> tuple[int, int, float]:
@@ -101,7 +103,7 @@ def main() -> None:
         "success_rate": {m: round(100 * sum(succ[m].values()) / len(ids), 4) for m in args.modes},
         "comparisons": [],
     }
-    for a, b in PAIRS:
+    for a, b in combinations(args.modes, 2):
         if a not in succ or b not in succ:
             continue
         only_a, only_b, p = mcnemar_exact(succ[a], succ[b], ids)

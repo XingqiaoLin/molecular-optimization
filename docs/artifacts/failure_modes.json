@@ -1,0 +1,151 @@
+{
+ "preds": "/data/jarret/molecular_optimization/ablation/real",
+ "oracles": "/data/jarret/molecular_optimization/ablation/oracles.json",
+ "setting": "seen",
+ "tasks": {
+  "bbbp+drd2+plogp": {
+   "abbr": "BDP",
+   "n": 499,
+   "joint_sr": 94.19,
+   "failures": 29,
+   "failures_unreachable": 16,
+   "failures_combination_only": 13,
+   "marginal_sr": {
+    "bbbp": 99.6,
+    "drd2": 96.99,
+    "plogp": 99.8
+   },
+   "hard_block_pct_of_failures": {
+    "bbbp": 6.9,
+    "drd2": 51.72,
+    "plogp": 3.45
+   },
+   "conflict_pct_of_failures": {
+    "bbbp|drd2": 13.79,
+    "bbbp|plogp": 3.45,
+    "drd2|plogp": 20.69
+   },
+   "shortfall_hist": {
+    "1": 28,
+    "3": 1
+   }
+  },
+  "bbbp+drd2+qed": {
+   "abbr": "BDQ",
+   "n": 500,
+   "joint_sr": 94.4,
+   "failures": 28,
+   "failures_unreachable": 16,
+   "failures_combination_only": 12,
+   "marginal_sr": {
+    "bbbp": 99.4,
+    "drd2": 96.8,
+    "qed": 99.6
+   },
+   "hard_block_pct_of_failures": {
+    "bbbp": 10.71,
+    "drd2": 57.14,
+    "qed": 7.14
+   },
+   "conflict_pct_of_failures": {
+    "bbbp|drd2": 17.86,
+    "bbbp|qed": 3.57,
+    "drd2|qed": 17.86
+   },
+   "shortfall_hist": {
+    "1": 25,
+    "2": 1,
+    "3": 2
+   }
+  },
+  "bbbp+plogp+qed": {
+   "abbr": "BPQ",
+   "n": 499,
+   "joint_sr": 98.8,
+   "failures": 6,
+   "failures_unreachable": 6,
+   "failures_combination_only": 0,
+   "marginal_sr": {
+    "bbbp": 99.6,
+    "plogp": 98.8,
+    "qed": 99.4
+   },
+   "hard_block_pct_of_failures": {
+    "bbbp": 33.33,
+    "plogp": 100.0,
+    "qed": 50.0
+   },
+   "conflict_pct_of_failures": {
+    "bbbp|plogp": 0.0,
+    "bbbp|qed": 0.0,
+    "plogp|qed": 0.0
+   },
+   "shortfall_hist": {
+    "1": 3,
+    "2": 1,
+    "3": 2
+   }
+  },
+  "drd2+plogp+qed": {
+   "abbr": "DPQ",
+   "n": 499,
+   "joint_sr": 82.36,
+   "failures": 88,
+   "failures_unreachable": 38,
+   "failures_combination_only": 50,
+   "marginal_sr": {
+    "drd2": 93.39,
+    "plogp": 99.0,
+    "qed": 99.4
+   },
+   "hard_block_pct_of_failures": {
+    "drd2": 37.5,
+    "plogp": 5.68,
+    "qed": 3.41
+   },
+   "conflict_pct_of_failures": {
+    "drd2|plogp": 17.05,
+    "drd2|qed": 20.45,
+    "plogp|qed": 6.82
+   },
+   "shortfall_hist": {
+    "1": 86,
+    "2": 1,
+    "3": 1
+   }
+  },
+  "bbbp+drd2+plogp+qed": {
+   "abbr": "BDPQ",
+   "n": 499,
+   "joint_sr": 71.14,
+   "failures": 144,
+   "failures_unreachable": 89,
+   "failures_combination_only": 55,
+   "marginal_sr": {
+    "bbbp": 99.2,
+    "drd2": 83.77,
+    "plogp": 98.4,
+    "qed": 99.2
+   },
+   "hard_block_pct_of_failures": {
+    "bbbp": 2.78,
+    "drd2": 56.25,
+    "plogp": 5.56,
+    "qed": 2.78
+   },
+   "conflict_pct_of_failures": {
+    "bbbp|drd2": 13.89,
+    "bbbp|plogp": 0.69,
+    "bbbp|qed": 0.69,
+    "drd2|plogp": 11.81,
+    "drd2|qed": 6.94,
+    "plogp|qed": 4.17
+   },
+   "shortfall_hist": {
+    "1": 137,
+    "2": 6,
+    "4": 1
+   }
+  }
+ }
+}

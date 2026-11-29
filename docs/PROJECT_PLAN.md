@@ -27,6 +27,11 @@ molecular optimization?
 is not significant (McNemar p = 0.11). A *wrong* depiction costs 4.3 points at p = 5.4e-08, so the
 image is read — it is just redundant with the SMILES. See §4.1.
 
+**Extended answer (2026-11-29).** The same holds for a modality the SMILES genuinely lacks:
+feeding AIMNet2 partial charges per heavy atom changes nothing (87.62% vs 88.18%, p = 0.37, §4.3).
+Across both ablations the SMILES string is sufficient, and the gain over GeLLM3O comes from the
+backbone and training recipe rather than from any added representation.
+
 ---
 
 ## 2. Background
@@ -128,6 +133,182 @@ Freezing the aligner in SFT is deliberate: it preserves the CPT-learned image→
 
 **The project figure must be updated**: add a CPT box, and either implement the region block or
 remove it.
+
+---
+
+### RDKit / AIMNet2 feature pipeline (built 2026-11-26)
+
+Three new scripts. Environment is **`aimnet2_csp`** (`/home/jarret/miniconda3/envs/aimnet2_csp/bin/python`)
+— rdkit 2026.3.3, torch 2.10.0, aimnet 0.2.0, ase 3.27.0. Not the training env.
+
+#### Scope and input
+
+`/data/jarret/molecular_optimization/sources_supported.txt` — **184,478 unique source molecules**,
+parsed from every train prompt's `Source SMILES:` line plus every test row's `source_smiles`,
+deduplicated. Source-only is deliberate: the target does not exist at inference, so any feature
+computed on it is unusable. Coverage is essentially total — 0 unparseable, and exactly **1**
+molecule (a tin compound) falls outside AIMNet2's 14 supported elements
+(`H B C N O F Si P S Cl As Se Br I`). Median 47 atoms incl. H, p99 = 77. 26,683 molecules carry a
+nonzero formal charge; AIMNet2 takes charge as input, so these are handled.
+
+#### `scripts/gen_conformers.py` — CPU, ~50 min on 96–112 cores
+
+**One** ETKDGv3 conformer per molecule (seed `0xF00D`), MMFF94-optimized up to 500 iterations.
+Falls back to random coordinates if embedding fails; keeps ETKDG geometry and flags `mmff_fail`
+if MMFF does not converge. Not an ensemble — sufficient for charges and energy residuals, *not*
+for conformational strain.
+
+Output: 37 shards in `/data/jarret/molecular_optimization/conformers/`, flat ragged format
+(`smiles`, `natoms`, `offset`, `numbers`, `coords`, `charge`, `status`), atomic `.tmp`-then-rename,
+resumable by skipping completed shards.
+
+**Validated:** 184,479 written = input exactly, 0 duplicates / missing / unexpected, no offset
+mismatches, no non-finite or degenerate geometries, charges match RDKit on a 5,000-molecule
+sample. Status: 98.07% `ok`, 1.79% `mmff_fail`, 0.14% `embed_fail` (263 rows with `natoms=0`,
+excluded downstream). Two apparent anomalies were false alarms from the checker's thresholds:
+34,517 sub-1.0 Å contacts are ordinary **O–H bonds** at ~0.97 Å, and the one "fragmented"
+molecule is a **C–I bond** at 2.28 Å.
+
+#### `scripts/aimnet2_features.py` — GPU, multi-GPU via `--rank`/`--world`
+
+Batched AIMNet2 (`aimnet2`, wb97m-d3). Molecules are sorted by atom count so padding stays cheap;
+batches are capped by a padded-atom budget. The padded grid is an internal convenience only —
+`call_padded` strips it and hands the model a flat atom list plus `mol_idx`, which is required
+for correctness (see the zero-padding bug below).
+
+Per-atom outputs: **partial charges** and **atomic energy**. The latter is not in `keys_out`, so
+it is captured with a forward pre-hook on `outputs.atomic_sum`, the module that reduces the
+per-atom energy tensor to a scalar. **Watch `atomic_energy_captured` in the log — if it ever
+prints `false`, the residual feature is silently missing.**
+
+Element normalization is deliberately *not* baked in. `atomic_energy` is raw and dominated by
+element self-energies, so the residual is a cheap post-pass over the shards; keeping it raw means
+the reference (empirical per-element mean, or the `.sae` at
+`/home/jarret/models/og_aimnet2/aimnet2_2025_b973c.sae`) can change without recomputing.
+
+Flags: `--forces` (needs autograd, ~2–3× slower; adds `forces`, `max_force`, `rms_force` —
+diagnostics on unrelaxed geometries, **not** a clean input feature), `--relax` with
+`--optimizer {lbfgs,fire,ase-lbfgs}`, `--rank`/`--world` for multi-GPU, `--rebuild-every` plus
+automatic rebuild-and-retry on `NeighborOverflowError`.
+
+Energies are **eV**. Atom order is RDKit `AddHs` order (heavy atoms in SMILES-parse order, then
+appended H). **To align features to canonical SMILES token positions for prompt injection you
+must canonicalize and read `mol.GetProp('_smilesAtomOutputOrder')`** — the stored indices will
+not line up on their own. This is the step most likely to be silently wrong later.
+
+#### `scripts/relax_tests/` — optimizer validation
+
+`compare_relax.py` relaxes the same molecules three ways and reports agreement. Written because
+the batched optimizers are custom code and "faster but unvalidated" is a bad trade on this
+timeline. `validate_padfix.py` checks the padding fix against serial ASE on the molecules it had
+corrupted. Neither is part of the pipeline; run them by hand when `aimnet2_features.py` changes.
+
+Measured on 96 molecules, all 100% converged:
+
+| optimizer | mol/s | mean steps | median \|ΔE\| vs ASE | median RMSD | speedup |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| `ase-lbfgs` (reference) | 2.25 | 26.3 | — | — | 1× |
+| `lbfgs` (batched) | 42.4 | 25.9 | 0.0023 eV | 0.0000 Å | 18.8× |
+| `fire` (batched) | 70.3 | 43.1 | 0.0057 eV | 0.0159 Å | 31.2× |
+
+Step counts match ASE **exactly per molecule**, so the batched L-BFGS reproduces ASE's trajectory
+rather than merely landing nearby. **Use `lbfgs`**; FIRE is faster per step but takes 1.66× more
+steps and occasionally finds a different nearby minimum.
+
+Why custom rather than ASE: ASE drives one `Atoms` object at a time, and a 48-atom AIMNet2 pass
+uses a few percent of a 3090. Sharding serial ASE would buy ~10–25×; batching buys ~100–200×
+because it fixes the underutilization instead of parallelizing it.
+
+**The stale-calculator issue seen previously with crystals does not reproduce here.** Running the
+same 50 molecules with and without `--ase-rebuild-each` gave identical energy
+(−109917.0930 eV), identical step counts and identical wall-clock. Consistent with the mechanism:
+`AdaptiveNeighborList` holds persistent `max_neighbors` state, but with no PBC and homogeneous
+molecular density it settles once. Leave `--rebuild-every 0`.
+
+Note the batched path is **not bit-deterministic** across runs (GPU scatter-add), at the
+~0.001 eV level. Do not use exact energy equality as a regression test.
+
+#### ✅ Zero-padding bug (found 2026-11-26, fixed 2026-11-27)
+
+**What it was.** Batches were built as a padded `(B, width, 3)` tensor with `numbers=0` at
+`(0,0,0)`, so every padded slot sat at *exactly zero distance* from every other one and the
+pairwise term produced NaN. Width-dependent, so it hit large molecules: 323 of 184,216 (0.18%),
+81–139 atoms. The dangerous part was the silence — `max_f < fmax` is False for NaN, so a
+molecule left the active set on step 1 and was written out as `relax_converged=True`.
+
+**The fix** (`call_padded` in `scripts/aimnet2_features.py`). Batches are still assembled on the
+padded grid, so the L-BFGS/FIRE math validated against ASE is untouched; only the calculator
+boundary changed. `call_padded` strips padded slots, hands AIMNet2 the flat atom list plus
+`mol_idx` (its native internal representation), and scatters per-atom outputs back onto the
+grid. Padding never reaches the model, so the degenerate pair cannot exist. ~70 lines, three
+call sites. A **non-finite guard** now also forces `relax_converged=False` and warns, so a
+recurrence cannot be silent.
+
+> Relocating the padded atoms instead — the obvious cheap fix — was tested and **does not
+> work**: `Z=0` atoms are not fully masked, so they carry self-energy and steal charge from
+> real atoms (silent 84 eV error). Do not retry it.
+
+**Validation.** Shards 0–2 (14,967 molecules, 19 of the 323 failures), production flags:
+
+| | finite | converged **and** finite | falsely "converged" |
+| --- | ---: | ---: | ---: |
+| old | 14,948 (99.87%) | 14,947 | **19** |
+| new | **14,967 (100.00%)** | **14,954** | **0** |
+
+Throughput unchanged (47.6 mol/s). Agreement with the old run proves only consistency, and the
+19 rescued molecules had no old value at all, so they were re-relaxed against the independent
+serial ASE reference at **width = 139, the width that produced the NaN**
+(`scripts/relax_tests/validate_padfix.py`): median |ΔE| 0.0036 eV, median RMSD 0.0060 Å, all 25
+converged — the same agreement as the size-matched controls (0.0023 eV, 0.0036 Å).
+
+**Re-run complete (2026-11-27).** All 37 shards regenerated into
+`aimnet2_feats_fixed/` in 21 min across 3 GPUs; `atomic_energy_captured: true` on every shard
+and no guard warnings. **Use `aimnet2_feats_fixed/`, not `aimnet2_feats_relaxed/`.**
+
+| | molecules | non-finite | converged **and** finite | falsely "converged" |
+| --- | ---: | ---: | ---: | ---: |
+| `aimnet2_feats_relaxed/` (old) | 184,216 | **323** | 183,857 (99.805%) | **323** |
+| `aimnet2_feats_fixed/` (new) | 184,216 | **0** | **184,129 (99.953%)** | **0** |
+
+Net +272 genuinely converged molecules and every silent failure gone, so no filtering is needed
+any more. The old directory is kept only because `scripts/relax_tests/validate_padfix.py` reads
+it to locate the formerly-broken molecules; it is otherwise superseded.
+
+> Expect small legitimate differences on re-run: removing padding changes the floating-point
+> reduction order, and up to 200 path-dependent L-BFGS steps amplify that. 96.2% of molecules
+> are bit-identical; 16 of 14,967 moved >0.1 eV, ending at lower force in 7 cases and higher in
+> 9 — optimizer chaos, not improvement, and not the molecules padding corrupted. Say so rather
+> than explaining it away.
+
+**Relaxation — BENCHMARKED, feasible.** Measured ~40–50 mol/s/GPU with batched L-BFGS
+(mean 23–26 steps to `fmax=0.05`, 100% converged), so all 184,479 sources relax in **~20–40 min
+across 3 GPUs**. Validated against serial ASE: median |ΔE| 0.0023 eV, median RMSD 0.0000 Å, and
+step counts matching ASE exactly per molecule. Relaxed geometries are worth taking, since charges
+and energy residuals then sit on self-consistent AIMNet2 structures rather than MMFF ones.
+
+Caveat that survives: `E(MMFF min) − E(AIMNet2 min)` is largely force-field disagreement, not
+conformational strain. Use it as a geometry-quality flag; **do not label it "strain energy"** on
+the poster without that qualification.
+
+#### Commands
+
+```bash
+ENV=/home/jarret/miniconda3/envs/aimnet2_csp/bin/python
+# conformers (CPU)
+nice -n 10 $ENV scripts/gen_conformers.py \
+  --smiles-file /data/jarret/molecular_optimization/sources_supported.txt \
+  --out-dir /data/jarret/molecular_optimization/conformers --workers 112 --shard-size 5000
+
+# features + relaxation, 3 GPUs
+for i in 0 1 2; do
+  CUDA_VISIBLE_DEVICES=$i $ENV scripts/aimnet2_features.py \
+    --conf-dir /data/jarret/molecular_optimization/conformers \
+    --out-dir  /data/jarret/molecular_optimization/aimnet2_feats_relaxed \
+    --device cuda:0 --rank $i --world 3 \
+    --relax --optimizer lbfgs --max-atoms-per-batch 8000 \
+    > /data/jarret/molecular_optimization/relax_r$i.log 2>&1 &
+done; wait
+```
 
 ---
 
@@ -241,6 +422,66 @@ measured rather than inferred.
 
 ---
 
+### 4.3 Do AIMNet2 partial charges add anything? (Phase C / 4b, 2026-11-29)
+
+The §4.2 result says the depiction is redundant with the SMILES. 4b asks the same question of a
+feature the SMILES genuinely does *not* carry: quantum-chemical partial charges, one per heavy
+atom, from AIMNet2 (wb97m-d3) on relaxed geometries.
+
+**Design.** One added line in the user turn, between `Source SMILES:` and the instruction:
+
+```
+Partial charges (per heavy atom, SMILES order): N-0.64 C-0.05 C-0.12 ... O-0.37
+```
+
+Everything else is held fixed — same CPT base, same LoRA (r=64, α=128), same 745,260 rows in the
+same order, same 23,290 optimizer steps at global batch 32, lr 5e-5, seed 42. The prompt's source
+SMILES is an exact string match for the conformer key, so `MolFromSmiles` reproduces the feature
+atom order with no canonicalization step; `scripts/make_aimnet2_dataset.py` re-parses and asserts
+the element sequence, so a silent misalignment cannot pass. Energy residuals were available but
+**not used** — charge-only, because AIMNet2's energy partition is model-internal rather than a
+physical observable, and it halves the added tokens.
+
+Coverage is not complete: AIMNet2 supports 11 elements, so 100% of train rows carry the line but
+only **94.27% of the 2,496 scored molecules** do. The remainder are emitted unchanged
+(`--on-missing keep`), preserving an exactly matched row set. Those molecules see baseline-format
+prompts, which dilutes the measured effect — toward null.
+
+**Result.** Same 2,496 molecules, beam = 20, best-of-20.
+
+| Model | BDP | BDQ | BPQ | DPQ | BDPQ | Mean |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| baseline (real image) | 94.2 | 94.4 | 98.8 | 82.4 | 71.1 | **88.18** |
+| + AIMNet2 charges | 93.2 | 93.0 | 99.2 | 83.0 | 69.7 | **87.62** |
+
+Exact McNemar on the paired per-molecule outcomes: 112 solved by the baseline only, 98 by the
+feature model only. **Δ = −0.56 points, p = 0.37.** `docs/artifacts/aimnet2_mcnemar.json`.
+
+**Conclusion.** No effect. The sign is negative but the per-task pattern has no consistent
+direction (charges win BPQ and DPQ, lose the other three), which is what noise looks like. This
+is the predicted outcome, not a surprise: §6 Phase C already recorded that all six oracles are
+pure 2D graph functions, leaving 3D physics no causal path to the target. The inductive-bias
+argument — that electronics correlate with the substructures the oracles key on — was the one
+surviving reason to expect a gain, and it does not survive measurement.
+
+> **Oracle provenance.** The two arms were scored in separate oracle runs. Before testing, the
+> tables were compared on their 20,228 shared molecules: `drd2`, `plogp`, `qed` bit-identical;
+> `bbbp`, `hia`, `mutagenicity` differ by ≤ 2.4e-07 (GPU float nondeterminism in the ADMET
+> D-MPNNs), same oracle version string on both. The test uses one merged table so every SMILES
+> has a single value across both arms.
+
+**Cost, for the methods section.** 27.2 h on 2×3090 (global batch 32, no gradient checkpointing,
+`flash-linear-attention` installed — without it the hybrid-attention fallback costs ~1.5×).
+Inference needed `--batch-size 2`, not the README's 16: beam-20 holds `batch × 20` sequences and
+the feature line raises median prompt length from 227 to 562 tokens.
+
+**What this closes.** 4b is answered and does not need a second run with energy residuals added —
+a feature with no causal path to a 2D target is not going to acquire one by being described in
+more detail. §4.1, §4.2 and §4.3 now agree: neither the depiction nor the 3D electronic structure
+adds anything the SMILES string does not already carry.
+
+---
+
 ## 5. Risk register
 
 ### ✅ Closed (verified 2026-11-26)
@@ -300,7 +541,126 @@ IND tasks. GeLLM3O trains with 5 instruction paraphrases per task vs. our 2.16 �
 
 ## 6. Plan
 
-### Phase A — Evaluation (DONE, owned by partner)
+| Phase | Status |
+| --- | --- |
+| A — Evaluation | ✅ done (partner). Headline SR in §4; outstanding artifact requests in §7. |
+| B — Modality ablation | ✅ done 11-27. Results in §4.1–§4.2. |
+| C / 4b — AIMNet2 features as input | ✅ done 11-29, **null**. Results in §4.3. |
+| C / 4e — Per-task failure modes | ⬜ **P1**, free — explains the low DPQ/BDPQ scores. |
+| C / 4c — AIMNet2 at evaluation | ⬜ **P2**, cheap — candidates and oracles already exist. |
+| C / 4d — No-image training arm | ⬜ **P3**, ~15–20 h unattended. Closes the last attribution hole. |
+| C / 4a — Region-module mini-ablation | ⚠️ dropped unless everything else lands early. |
+| D — Iterative optimization | ⬜ open. |
+| E — Poster (due Dec 8) | ⬜ open. |
+
+### Remaining work
+
+Nine days to the poster (Dec 8). Ordered by expected value per GPU-hour, not by ambition:
+**4e first** (free, today), **4c second** (cheap, no training), **4d third** (one unattended
+overnight run), **4a dropped** unless everything else lands early. 4d and 4a compete for the same
+GPUs; 4e and 4c do not compete with anything.
+
+> **⚠️ All six oracles are pure 2D graph functions** — `plogp` = Crippen MolLogP − SA score −
+> ring penalty; `qed` = RDKit 2D descriptors; `drd2` = SVM on ECFP; `bbbp`/`hia`/`mutagenicity` =
+> ADMET-AI D-MPNN over the molecular graph. **No conformation appears anywhere in the targets.**
+> This weakens the AIMNet2-as-input direction generally: 3D physics has no causal path to a
+> quantity defined on the graph. Partial charges survive as an *inductive bias* argument
+> (electronics correlate with the substructures the oracles key on); conformational strain does
+> not. Record this honestly in the supplement rather than letting a referee find it.
+
+**4e. Per-task failure modes** *(P1 — free, no GPU, runs on data already on disk).*
+DPQ (83.0) and BDPQ (69.7) are the two low scores, and we currently report them without
+explaining them. BDPQ is a conjunction of four strict improvements, so a low number is expected;
+what is unknown is *which* property blocks each failure. The oracle values for all 49,920
+candidates exist in `oracles.json`, so for every failed molecule we can record which objectives
+were satisfied and which were not, and tabulate the blocking property per task.
+
+Hypothesis worth stating before looking: plogp and QED pull against each other (plogp rewards
+lipophilicity and ring count, QED penalises both), so BDPQ failures should concentrate on one of
+those two rather than spreading evenly. If that holds it is a real finding about the benchmark,
+not about our model, and it is the strongest available answer to "why are these two tasks low?".
+Cost: minutes of CPU. This should be done before any further training.
+
+
+**4c. AIMNet2 at evaluation** *(P2 — cheap, no training; candidates and oracles already exist).*
+Score the ~50K already-generated candidates. Two outputs neither paper has:
+(i) a **chemical plausibility filter** — GeLLM3O's SR has no similarity or plausibility gate at
+all; (ii) a **non-oracle SR@1** via physics-based reranking of the 20 beams, which addresses the
+fact that best-of-20 oracle selection is unrealistic. Present alongside the comparable SR, never
+instead of it.
+
+**4d. No-image training arm** *(P3 — one training run, ~15–20 h unattended).*
+Train the same recipe with the image removed entirely: same CPT base, same 745,260 rows, same
+hyperparameters, SMILES-only prompts. Shorter sequences than the baseline, so cheaper than the
+§4.3 run.
+
+**What it adds over §4.1, which is less than it first appears.** The blank-image ablation tests
+the *trained* model with the image withheld at inference. If the depiction shaped the weights
+during training — scaffolding — that benefit is already in the weights, and blanking the input at
+test time cannot remove it. So `blank ≈ real` is fully consistent with "images helped training a
+lot," and 4d is the only experiment that separates the two.
+
+**But the prior favours another null.** The ViT and aligner are frozen, so the image arrives as
+fixed CPT-derived tokens and SFT only learns how much to use them — and §4.1 shows it learned to
+use them very little. A model that leaned on image-derived features while training would usually
+still lean on them at inference.
+
+**Run it for the asymmetry, not the confirmation.** A null adds one sentence: images contribute
+nothing at training *or* inference. A non-null — say 84% — is the most interesting result in the
+project, because it would mean the image teaches something the model then internalises, partially
+rescuing the vision claim. Cheap shot at a surprise, on GPUs that would otherwise idle.
+**Cut this first** if GPU time becomes contested; it has the lowest expected information per hour
+of the three.
+
+
+**4a. Region-module mini-ablation** *(dropped unless everything else lands early — it is
+the only remaining item that needs both an annotation pipeline and a training run).*
+Subsample ~100K rows, generate RDKit box annotations, train with and without the auxiliary
+losses for matched step counts, compare. Feasible only because the partner has the Stage II code.
+Blockers: the renderer in `demo_single.py` discards the atom→pixel mapping needed for boxes;
+GPU time.
+
+**Conformer ensembles — feasible but declined (2026-11-26).** The measured throughput does make
+an ensemble affordable (20 conformers ≈ 7.6 GPU-h + ~9 CPU-h; a proper 50–200 conformers is
+20–75 GPU-h). It is declined anyway, because the oracles are 2D (see above) so strain has no path
+to the metric, and because it competed with Phase B. If revisited, compute
+**Boltzmann-weighted charges** over the ensemble — not strain — since that denoises a feature we
+actually feed the model.
+
+> **Scheduling:** conformer generation is CPU-only and free to background. AIMNet2 relaxation and
+> feature extraction are **GPU work that competes with Phase B inference and any training run.**
+
+> **Thanksgiving break (Nov 26–29) — spent.** It went to Phase B, the §4.3 training run and the
+> AIMNet2 regeneration, as planned. Remaining GPU work shares the box with other users again, so
+> default to GPUs 0,1 during working hours.
+
+### Phase D — Iterative optimization (Days 8–10, if time)
+
+Feed outputs back as inputs for 2–4 rounds. Dey et al. name this as an explicit limitation
+(*"Our evaluations are limited to single-step optimization"*), so it's well-positioned.
+**Must be compute-matched** — 2 steps × beam-20 is a 400-candidate budget against their 20.
+Compare against 1-step × beam-40, or report candidate budgets. The interesting result is whether
+similarity *to the original* survives the extra steps.
+
+
+### Phase E — Poster (Days 10–13)
+
+Figure must match what was built. State clearly that baseline numbers are quoted from Dey et al.
+Disclose VLSR authorship.
+
+---
+
+### Completed phases (kept for the methods section)
+
+What follows is the plan as written, retained because the poster's methods and limitations
+sections are built from it. The results it produced live in §4.
+
+> **⚠️ Decision (2026-11-26): Phase C does not start until Phase B does.** The attribution
+> question is the scientific core and nobody has touched it; Phase C is elaboration on a claim
+> we cannot yet support.
+
+
+#### Phase A — Evaluation (DONE, owned by partner)
 
 **Decision (2026-11-26): the evaluation is finished and we are not redoing it.** The scoring
 harness is high quality and self-verifying — `MuMOOracles.calibrate()` *raises* unless all six
@@ -329,9 +689,9 @@ agree, so the poster and the repo report the same thing.
   partner; exact-match plus ECFP4 Tanimoto against the 2,496 IND-seen sources, mirroring what
   VLSR did for its FEP set.
 
-### Phase B — Attribute the gain (Days 3–6). *The core scientific contribution.*
+#### Phase B — Attribute the gain (Days 3–6). *The core scientific contribution.*
 
-#### Why ablate at all
+##### Why ablate at all
 
 Our headline is 88.4% vs GeLLM3O-P(4)'s 76.8%. But **four things differ at once** between the
 two systems: the image modality, the base model (Qwen3.5-4B, 2026 vs Mistral-7B, 2024), the
@@ -399,29 +759,10 @@ SMILES tokens back onto image patches; test whether it concentrates on patches c
 that differ between source and target, vs. a random-patch baseline. No training. This is a weaker
 but honest version of VLSR's Figure 5 and makes a good poster panel.
 
-### Phase C — Pick ONE extension (after B lands)
+#### Phase C / 4b — AIMNet2 features (result: §4.3)
 
-These compete for the same GPUs. **4a and 4b are mutually exclusive in the time available.**
+Charges only; the energy-residual variant below was not run and should not be.
 
-> **⚠️ Decision (2026-11-26): Phase C does not start until Phase B does.** The attribution
-> question is the scientific core and nobody has touched it; Phase C is elaboration on a claim
-> we cannot yet support.
-
-> **⚠️ All six oracles are pure 2D graph functions** — `plogp` = Crippen MolLogP − SA score −
-> ring penalty; `qed` = RDKit 2D descriptors; `drd2` = SVM on ECFP; `bbbp`/`hia`/`mutagenicity` =
-> ADMET-AI D-MPNN over the molecular graph. **No conformation appears anywhere in the targets.**
-> This weakens the AIMNet2-as-input direction generally: 3D physics has no causal path to a
-> quantity defined on the graph. Partial charges survive as an *inductive bias* argument
-> (electronics correlate with the substructures the oracles key on); conformational strain does
-> not. Record this honestly in the supplement rather than letting a referee find it.
-
-**4a. Region-module mini-ablation** *(preferred — tests the actual research question).*
-Subsample ~100K rows, generate RDKit box annotations, train with and without the auxiliary
-losses for matched step counts, compare. Feasible only because the partner has the Stage II code.
-Blockers: the renderer in `demo_single.py` discards the atom→pixel mapping needed for boxes;
-GPU time.
-
-**4b. AIMNet2 features** *(safer — no annotation pipeline to build).*
 - **Scope:** source molecules only (~193K unique, per the 192,996 PNG count) — the target doesn't
   exist at inference, so no feature may be computed on it.
 - **Features:** partial charges **+ element-normalized per-atom energy residuals**. Both come
@@ -436,218 +777,9 @@ GPU time.
   for identical steps, evaluate on 200 molecules/task. A null result is informative: it would show
   CPT already supplies the relevant chemistry.
 
-**4c. AIMNet2 at evaluation** *(cheap; can run alongside either of the above).*
-Score the ~50K already-generated candidates. Two outputs neither paper has:
-(i) a **chemical plausibility filter** — GeLLM3O's SR has no similarity or plausibility gate at
-all; (ii) a **non-oracle SR@1** via physics-based reranking of the 20 beams, which addresses the
-fact that best-of-20 oracle selection is unrealistic. Present alongside the comparable SR, never
-instead of it.
-
-**Relaxation — BENCHMARKED, feasible.** Measured ~40–50 mol/s/GPU with batched L-BFGS
-(mean 23–26 steps to `fmax=0.05`, 100% converged), so all 184,479 sources relax in **~20–40 min
-across 3 GPUs**. Validated against serial ASE: median |ΔE| 0.0023 eV, median RMSD 0.0000 Å, and
-step counts matching ASE exactly per molecule. Relaxed geometries are worth taking, since charges
-and energy residuals then sit on self-consistent AIMNet2 structures rather than MMFF ones.
-
-Caveat that survives: `E(MMFF min) − E(AIMNet2 min)` is largely force-field disagreement, not
-conformational strain. Use it as a geometry-quality flag; **do not label it "strain energy"** on
-the poster without that qualification.
-
-**Conformer ensembles — feasible but declined (2026-11-26).** The measured throughput does make
-an ensemble affordable (20 conformers ≈ 7.6 GPU-h + ~9 CPU-h; a proper 50–200 conformers is
-20–75 GPU-h). It is declined anyway, because the oracles are 2D (see above) so strain has no path
-to the metric, and because it competes with Phase B. If revisited after Dec 1, compute
-**Boltzmann-weighted charges** over the ensemble — not strain — since that denoises a feature we
-actually feed the model.
-
-> **Scheduling:** conformer generation is CPU-only and free to background. AIMNet2 relaxation and
-> feature extraction are **GPU work that competes with Phase B inference and any training run.**
-
-> **Thanksgiving break (Nov 26–29)** is the largest uncontended compute window in the project —
-> all three GPUs, ~128 cores, no other users. Spend it on **Phase B**, not Phase C.
-
-### Phase D — Iterative optimization (Days 8–10, if time)
-
-Feed outputs back as inputs for 2–4 rounds. Dey et al. name this as an explicit limitation
-(*"Our evaluations are limited to single-step optimization"*), so it's well-positioned.
-**Must be compute-matched** — 2 steps × beam-20 is a 400-candidate budget against their 20.
-Compare against 1-step × beam-40, or report candidate budgets. The interesting result is whether
-similarity *to the original* survives the extra steps.
-
-### Phase E — Poster (Days 10–13)
-
-Figure must match what was built. State clearly that baseline numbers are quoted from Dey et al.
-Disclose VLSR authorship.
-
 ---
 
-## 7. RDKit / AIMNet2 pipeline (built 2026-11-26)
-
-Three new scripts. Environment is **`aimnet2_csp`** (`/home/jarret/miniconda3/envs/aimnet2_csp/bin/python`)
-— rdkit 2026.3.3, torch 2.10.0, aimnet 0.2.0, ase 3.27.0. Not the training env.
-
-### Scope and input
-
-`/data/jarret/molecular_optimization/sources_supported.txt` — **184,478 unique source molecules**,
-parsed from every train prompt's `Source SMILES:` line plus every test row's `source_smiles`,
-deduplicated. Source-only is deliberate: the target does not exist at inference, so any feature
-computed on it is unusable. Coverage is essentially total — 0 unparseable, and exactly **1**
-molecule (a tin compound) falls outside AIMNet2's 14 supported elements
-(`H B C N O F Si P S Cl As Se Br I`). Median 47 atoms incl. H, p99 = 77. 26,683 molecules carry a
-nonzero formal charge; AIMNet2 takes charge as input, so these are handled.
-
-### `scripts/gen_conformers.py` — CPU, ~50 min on 96–112 cores
-
-**One** ETKDGv3 conformer per molecule (seed `0xF00D`), MMFF94-optimized up to 500 iterations.
-Falls back to random coordinates if embedding fails; keeps ETKDG geometry and flags `mmff_fail`
-if MMFF does not converge. Not an ensemble — sufficient for charges and energy residuals, *not*
-for conformational strain.
-
-Output: 37 shards in `/data/jarret/molecular_optimization/conformers/`, flat ragged format
-(`smiles`, `natoms`, `offset`, `numbers`, `coords`, `charge`, `status`), atomic `.tmp`-then-rename,
-resumable by skipping completed shards.
-
-**Validated:** 184,479 written = input exactly, 0 duplicates / missing / unexpected, no offset
-mismatches, no non-finite or degenerate geometries, charges match RDKit on a 5,000-molecule
-sample. Status: 98.07% `ok`, 1.79% `mmff_fail`, 0.14% `embed_fail` (263 rows with `natoms=0`,
-excluded downstream). Two apparent anomalies were false alarms from the checker's thresholds:
-34,517 sub-1.0 Å contacts are ordinary **O–H bonds** at ~0.97 Å, and the one "fragmented"
-molecule is a **C–I bond** at 2.28 Å.
-
-### `scripts/aimnet2_features.py` — GPU, multi-GPU via `--rank`/`--world`
-
-Batched AIMNet2 (`aimnet2`, wb97m-d3). Molecules are sorted by atom count so padding stays cheap;
-batches are capped by a padded-atom budget. The padded grid is an internal convenience only —
-`call_padded` strips it and hands the model a flat atom list plus `mol_idx`, which is required
-for correctness (see the zero-padding bug below).
-
-Per-atom outputs: **partial charges** and **atomic energy**. The latter is not in `keys_out`, so
-it is captured with a forward pre-hook on `outputs.atomic_sum`, the module that reduces the
-per-atom energy tensor to a scalar. **Watch `atomic_energy_captured` in the log — if it ever
-prints `false`, the residual feature is silently missing.**
-
-Element normalization is deliberately *not* baked in. `atomic_energy` is raw and dominated by
-element self-energies, so the residual is a cheap post-pass over the shards; keeping it raw means
-the reference (empirical per-element mean, or the `.sae` at
-`/home/jarret/models/og_aimnet2/aimnet2_2025_b973c.sae`) can change without recomputing.
-
-Flags: `--forces` (needs autograd, ~2–3× slower; adds `forces`, `max_force`, `rms_force` —
-diagnostics on unrelaxed geometries, **not** a clean input feature), `--relax` with
-`--optimizer {lbfgs,fire,ase-lbfgs}`, `--rank`/`--world` for multi-GPU, `--rebuild-every` plus
-automatic rebuild-and-retry on `NeighborOverflowError`.
-
-Energies are **eV**. Atom order is RDKit `AddHs` order (heavy atoms in SMILES-parse order, then
-appended H). **To align features to canonical SMILES token positions for prompt injection you
-must canonicalize and read `mol.GetProp('_smilesAtomOutputOrder')`** — the stored indices will
-not line up on their own. This is the step most likely to be silently wrong later.
-
-### `scripts/relax_tests/` — optimizer validation
-
-`compare_relax.py` relaxes the same molecules three ways and reports agreement. Written because
-the batched optimizers are custom code and "faster but unvalidated" is a bad trade on this
-timeline. `validate_padfix.py` checks the padding fix against serial ASE on the molecules it had
-corrupted. Neither is part of the pipeline; run them by hand when `aimnet2_features.py` changes.
-
-Measured on 96 molecules, all 100% converged:
-
-| optimizer | mol/s | mean steps | median \|ΔE\| vs ASE | median RMSD | speedup |
-| --- | ---: | ---: | ---: | ---: | ---: |
-| `ase-lbfgs` (reference) | 2.25 | 26.3 | — | — | 1× |
-| `lbfgs` (batched) | 42.4 | 25.9 | 0.0023 eV | 0.0000 Å | 18.8× |
-| `fire` (batched) | 70.3 | 43.1 | 0.0057 eV | 0.0159 Å | 31.2× |
-
-Step counts match ASE **exactly per molecule**, so the batched L-BFGS reproduces ASE's trajectory
-rather than merely landing nearby. **Use `lbfgs`**; FIRE is faster per step but takes 1.66× more
-steps and occasionally finds a different nearby minimum.
-
-Why custom rather than ASE: ASE drives one `Atoms` object at a time, and a 48-atom AIMNet2 pass
-uses a few percent of a 3090. Sharding serial ASE would buy ~10–25×; batching buys ~100–200×
-because it fixes the underutilization instead of parallelizing it.
-
-**The stale-calculator issue seen previously with crystals does not reproduce here.** Running the
-same 50 molecules with and without `--ase-rebuild-each` gave identical energy
-(−109917.0930 eV), identical step counts and identical wall-clock. Consistent with the mechanism:
-`AdaptiveNeighborList` holds persistent `max_neighbors` state, but with no PBC and homogeneous
-molecular density it settles once. Leave `--rebuild-every 0`.
-
-Note the batched path is **not bit-deterministic** across runs (GPU scatter-add), at the
-~0.001 eV level. Do not use exact energy equality as a regression test.
-
-### ✅ Zero-padding bug (found 2026-11-26, fixed 2026-11-27)
-
-**What it was.** Batches were built as a padded `(B, width, 3)` tensor with `numbers=0` at
-`(0,0,0)`, so every padded slot sat at *exactly zero distance* from every other one and the
-pairwise term produced NaN. Width-dependent, so it hit large molecules: 323 of 184,216 (0.18%),
-81–139 atoms. The dangerous part was the silence — `max_f < fmax` is False for NaN, so a
-molecule left the active set on step 1 and was written out as `relax_converged=True`.
-
-**The fix** (`call_padded` in `scripts/aimnet2_features.py`). Batches are still assembled on the
-padded grid, so the L-BFGS/FIRE math validated against ASE is untouched; only the calculator
-boundary changed. `call_padded` strips padded slots, hands AIMNet2 the flat atom list plus
-`mol_idx` (its native internal representation), and scatters per-atom outputs back onto the
-grid. Padding never reaches the model, so the degenerate pair cannot exist. ~70 lines, three
-call sites. A **non-finite guard** now also forces `relax_converged=False` and warns, so a
-recurrence cannot be silent.
-
-> Relocating the padded atoms instead — the obvious cheap fix — was tested and **does not
-> work**: `Z=0` atoms are not fully masked, so they carry self-energy and steal charge from
-> real atoms (silent 84 eV error). Do not retry it.
-
-**Validation.** Shards 0–2 (14,967 molecules, 19 of the 323 failures), production flags:
-
-| | finite | converged **and** finite | falsely "converged" |
-| --- | ---: | ---: | ---: |
-| old | 14,948 (99.87%) | 14,947 | **19** |
-| new | **14,967 (100.00%)** | **14,954** | **0** |
-
-Throughput unchanged (47.6 mol/s). Agreement with the old run proves only consistency, and the
-19 rescued molecules had no old value at all, so they were re-relaxed against the independent
-serial ASE reference at **width = 139, the width that produced the NaN**
-(`scripts/relax_tests/validate_padfix.py`): median |ΔE| 0.0036 eV, median RMSD 0.0060 Å, all 25
-converged — the same agreement as the size-matched controls (0.0023 eV, 0.0036 Å).
-
-**Re-run complete (2026-11-27).** All 37 shards regenerated into
-`aimnet2_feats_fixed/` in 21 min across 3 GPUs; `atomic_energy_captured: true` on every shard
-and no guard warnings. **Use `aimnet2_feats_fixed/`, not `aimnet2_feats_relaxed/`.**
-
-| | molecules | non-finite | converged **and** finite | falsely "converged" |
-| --- | ---: | ---: | ---: | ---: |
-| `aimnet2_feats_relaxed/` (old) | 184,216 | **323** | 183,857 (99.805%) | **323** |
-| `aimnet2_feats_fixed/` (new) | 184,216 | **0** | **184,129 (99.953%)** | **0** |
-
-Net +272 genuinely converged molecules and every silent failure gone, so no filtering is needed
-any more. The old directory is kept only because `scripts/relax_tests/validate_padfix.py` reads
-it to locate the formerly-broken molecules; it is otherwise superseded.
-
-> Expect small legitimate differences on re-run: removing padding changes the floating-point
-> reduction order, and up to 200 path-dependent L-BFGS steps amplify that. 96.2% of molecules
-> are bit-identical; 16 of 14,967 moved >0.1 eV, ending at lower force in 7 cases and higher in
-> 9 — optimizer chaos, not improvement, and not the molecules padding corrupted. Say so rather
-> than explaining it away.
-
-### Commands
-
-```bash
-ENV=/home/jarret/miniconda3/envs/aimnet2_csp/bin/python
-# conformers (CPU)
-nice -n 10 $ENV scripts/gen_conformers.py \
-  --smiles-file /data/jarret/molecular_optimization/sources_supported.txt \
-  --out-dir /data/jarret/molecular_optimization/conformers --workers 112 --shard-size 5000
-
-# features + relaxation, 3 GPUs
-for i in 0 1 2; do
-  CUDA_VISIBLE_DEVICES=$i $ENV scripts/aimnet2_features.py \
-    --conf-dir /data/jarret/molecular_optimization/conformers \
-    --out-dir  /data/jarret/molecular_optimization/aimnet2_feats_relaxed \
-    --device cuda:0 --rank $i --world 3 \
-    --relax --optimizer lbfgs --max-atoms-per-batch 8000 \
-    > /data/jarret/molecular_optimization/relax_r$i.log 2>&1 &
-done; wait
-```
-
----
-
-## 8. To confirm with partner
+## 7. To confirm with partner
 
 **Resolved:** scoring code located (`4425056`) and it uses GeLLM3O's own `clf_py36.pkl` /
 `properties.py`; training data verified as the official MuMOInstruct split (per-task pair counts
@@ -665,7 +797,7 @@ Still open:
 - [ ] Measure actual training step time: 50 steps on 2×3090, extrapolate. Converts Phase C
       scheduling from guesswork to a plan.
 
-## 9. Decisions log
+## 8. Decisions log
 
 | Date | Decision |
 | --- | --- |
@@ -675,7 +807,7 @@ Still open:
 | 11-26 | **Relax all sources** (single conformer): 20–40 min across 3 GPUs, validated against ASE. |
 | 11-26 | **Use batched `lbfgs`**, not FIRE; `--rebuild-every 0` (no stale-state issue here). |
 | 11-26 | **Phase B modality ablation implemented** (`--image-mode real/blank/mismatch` in `infer_beam20.py` + `scripts/run_ablation.sh`). Backward compatible: defaults reproduce the original behaviour exactly. |
-| 11-26 | **Zero-padding bug: filter the 323 bad rows, defer the `mol_idx` fix.** Relocating padding is NOT a valid shortcut (silent 84 eV error). See §7. |
+| 11-26 | **Zero-padding bug: filter the 323 bad rows, defer the `mol_idx` fix.** Relocating padding is NOT a valid shortcut (silent 84 eV error). See §3. |
 | 11-26 | Reframe the research question to what we actually test; VLSR cited as motivation, not as an implemented component. |
 | 11-27 | **Phase B result: the image does not carry the gain** (real vs blank p = 0.11; real vs mismatch p = 5.4e-08). Report it as the central finding, not as a failed experiment. §4.1. |
 | 11-27 | **Attention localization (Task 4a) promoted.** Given a read-but-uninformative image, *where* attention goes is now the highest-value follow-up. |
@@ -683,10 +815,15 @@ Still open:
 | 11-27 | **Zero-padding bug fixed** via flat input + `mol_idx` at the calculator boundary only, keeping the ASE-validated optimizer math. Non-finite guard added so the failure can no longer be silent. |
 | 11-27 | **Features regenerated into `aimnet2_feats_fixed/`** (37 shards, 21 min): 323 corrupt rows → 0, +272 converged. `aimnet2_feats_relaxed/` is superseded; update any path that points at it. |
 | 11-27 | **Decline the image-only ablation.** Out of distribution (no training example lacked SMILES), so a negative is uninterpretable; §4.2 answers the same question for free. OCSR transcription is the cheaper probe if we want more. |
+| 11-29 | **Phase C / 4b answered: AIMNet2 partial charges do not help** (87.62% vs 88.18%, McNemar p = 0.37). Predicted by the 2D-oracle objection; now measured. §4.3. |
+| 11-29 | **Do not run the energy-residual variant.** Charges already show no effect, and the 2D-oracle argument applies at least as strongly to an energy partition that is model-internal. |
+| 11-29 | **Partner's checkpoint is a valid matched baseline** — train coverage is 100% and `--on-missing keep` preserves the row set, so the augmented data is row-for-row identical and only one training run was needed. |
+| 11-29 | **Priority for the last nine days: 4e → 4c → 4d, 4a dropped.** Ordered by expected value per GPU-hour. 4a is the only remaining item needing both an annotation pipeline and a training run. |
+| 11-29 | **4d (no-image training) is worth running but is not the priority.** §4.1 cannot rule out training-time scaffolding, so 4d is the only experiment that can — but with ViT and aligner frozen and the model already ignoring the image at inference, another null is the likely outcome. Run it on otherwise-idle GPUs; cut it first if they are contested. |
 
 ---
 
-## 10. Key references
+## 9. Key references
 
 | | |
 | --- | --- |
