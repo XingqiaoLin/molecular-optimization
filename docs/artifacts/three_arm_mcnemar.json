@@ -1,0 +1,37 @@
+{
+  "n": 2496,
+  "setting": "seen",
+  "root": "/data/jarret/molecular_optimization/ablation",
+  "oracles": "/data/jarret/molecular_optimization/merged_oracles.json",
+  "success_rate": {
+    "real": 88.1811,
+    "noimage": 87.2596,
+    "aimnet2": 87.6202
+  },
+  "comparisons": [
+    {
+      "a": "real",
+      "b": "noimage",
+      "only_a": 149,
+      "only_b": 126,
+      "delta_points": 0.9215,
+      "p_exact_mcnemar": 0.18452377437879455
+    },
+    {
+      "a": "real",
+      "b": "aimnet2",
+      "only_a": 112,
+      "only_b": 98,
+      "delta_points": 0.5609,
+      "p_exact_mcnemar": 0.36971177747631034
+    },
+    {
+      "a": "noimage",
+      "b": "aimnet2",
+      "only_a": 118,
+      "only_b": 127,
+      "delta_points": -0.3606,
+      "p_exact_mcnemar": 0.6093708144344228
+    }
+  ]
+}

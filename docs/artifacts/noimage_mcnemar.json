@@ -1,0 +1,62 @@
+{
+  "n": 2496,
+  "setting": "seen",
+  "root": "/data/jarret/molecular_optimization/ablation",
+  "oracles": "/data/jarret/molecular_optimization/runs/eval_beam20_noimage/oracles.json",
+  "success_rate": {
+    "real": 88.1811,
+    "noimage": 87.2596,
+    "blank": 87.0593,
+    "mismatch": 83.8542
+  },
+  "comparisons": [
+    {
+      "a": "real",
+      "b": "noimage",
+      "only_a": 149,
+      "only_b": 126,
+      "delta_points": 0.9215,
+      "p_exact_mcnemar": 0.18452377437879455
+    },
+    {
+      "a": "real",
+      "b": "blank",
+      "only_a": 157,
+      "only_b": 129,
+      "delta_points": 1.1218,
+      "p_exact_mcnemar": 0.11020675463918198
+    },
+    {
+      "a": "real",
+      "b": "mismatch",
+      "only_a": 250,
+      "only_b": 142,
+      "delta_points": 4.3269,
+      "p_exact_mcnemar": 5.399435697446112e-08
+    },
+    {
+      "a": "noimage",
+      "b": "blank",
+      "only_a": 136,
+      "only_b": 131,
+      "delta_points": 0.2003,
+      "p_exact_mcnemar": 0.8066703070631571
+    },
+    {
+      "a": "noimage",
+      "b": "mismatch",
+      "only_a": 236,
+      "only_b": 151,
+      "delta_points": 3.4054,
+      "p_exact_mcnemar": 1.8185291367939263e-05
+    },
+    {
+      "a": "blank",
+      "b": "mismatch",
+      "only_a": 223,
+      "only_b": 143,
+      "delta_points": 3.2051,
+      "p_exact_mcnemar": 3.401872338026346e-05
+    }
+  ]
+}

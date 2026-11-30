@@ -1,0 +1,20 @@
+{
+  "n": 2496,
+  "setting": "seen",
+  "root": "/tmp/claude-1529/-home-jarret/a4cb33d2-facf-4f46-bb8c-cc434ff939f0/scratchpad/cmp",
+  "oracles": "/tmp/claude-1529/-home-jarret/a4cb33d2-facf-4f46-bb8c-cc434ff939f0/scratchpad/cmp/oracles.json",
+  "success_rate": {
+    "real": 88.1811,
+    "aimnet2": 87.6202
+  },
+  "comparisons": [
+    {
+      "a": "real",
+      "b": "aimnet2",
+      "only_a": 112,
+      "only_b": 98,
+      "delta_points": 0.5609,
+      "p_exact_mcnemar": 0.36971177747631034
+    }
+  ]
+}

@@ -23,14 +23,21 @@ molecular optimization?
 > not implemented (§3). The question above is what our current system actually tests. If the
 > region mini-ablation (§6, Task 4a) lands, we can recover the stronger claim.
 
-**Answer (2026-11-27): no.** Replacing every depiction with a blank image costs 1.1 points, which
-is not significant (McNemar p = 0.11). A *wrong* depiction costs 4.3 points at p = 5.4e-08, so the
-image is read — it is just redundant with the SMILES. See §4.1.
+**Answer (2026-11-30): no.** A model trained with no image at all scores 87.26% vs the baseline's
+88.18% — not significant (McNemar p = 0.185, 95% CI [−0.42, +2.24] pts, §4.5). This is the clean
+test: both models are trained identically but for the image and both are evaluated in-distribution.
+The bounded claim is that **the image is worth at most ~2 points and cannot be distinguished from
+zero.** Removing the depiction at inference only (§4.1) agrees, at 1.1 points, p = 0.11.
 
 **Extended answer (2026-11-29).** The same holds for a modality the SMILES genuinely lacks:
 feeding AIMNet2 partial charges per heavy atom changes nothing (87.62% vs 88.18%, p = 0.37, §4.3).
-Across both ablations the SMILES string is sufficient, and the gain over GeLLM3O comes from the
-backbone and training recipe rather than from any added representation.
+Across all three arms the SMILES string is sufficient, and the +11.3-point gain over GeLLM3O comes
+from the backbone and training recipe rather than from any added representation.
+
+> **Correction (2026-11-30).** An earlier version of this section said a *wrong* depiction costing
+> 4.3 points (p = 5.4e-08) showed "the image is read." That overstates the evidence: the mismatch
+> arm was trained on consistent image/SMILES pairs and tested on inconsistent ones, so the drop is
+> equally explained by out-of-distribution input. See §4.5.
 
 ---
 
@@ -336,7 +343,7 @@ a separate 44,318-row "clean test set."
 
 ### 4.1 Modality ablation (Phase B, 2026-11-27)
 
-Same checkpoint, same 2,496 molecules, same beam-20 decode, same oracle cache. Only the image
+Same checkpoint, same 2,496 instances, same beam-20 decode, same oracle cache. Only the image
 pixels change. Scored with `score_ind_tasks.py --label img-{mode}`.
 
 | Image | BDP | BDQ | BPQ | DPQ | BDPQ | Mean |
@@ -450,7 +457,7 @@ only **94.27% of the 2,496 scored molecules** do. The remainder are emitted unch
 (`--on-missing keep`), preserving an exactly matched row set. Those molecules see baseline-format
 prompts, which dilutes the measured effect — toward null.
 
-**Result.** Same 2,496 molecules, beam = 20, best-of-20.
+**Result.** Same 2,496 instances, beam = 20, best-of-20.
 
 | Model | BDP | BDQ | BPQ | DPQ | BDPQ | Mean |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
@@ -606,6 +613,72 @@ only analysis here that says something about MuMOInstruct rather than about us.
 
 ---
 
+### 4.5 Does the image help during *training*? (Task 4d, 2026-11-30)
+
+§4.1 removed the image at **inference** only. That cannot distinguish "the image is useless" from
+"the image scaffolded training and the model no longer needs it at test time." 4d settles it by
+training a model that never sees an image at all.
+
+**Design.** `scripts/noimage/make_noimage_dataset.py` drops the `images` key and removes the single
+`<image>` line, leaving every other byte identical. The constant phrase " shown in the image" is
+**kept** (it is identical across all 745,260 rows, so it carries no information; keeping it makes
+image *presence* the only variable). Same CPT base, same LoRA, same 23,290 steps at global batch 32,
+lr 5e-5, seed 42. Trained in 11.3 h; `eval_token_acc` 0.9694 vs the §4.3 arm's 0.9696.
+
+**Result.** Beam = 20, best-of-20, IND/`seen`, n = 2,496 instances. All arms scored against one
+merged oracle table, so the columns are directly comparable.
+
+| Model | BDP | BDQ | BPQ | DPQ | BDPQ | Mean |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| GeLLM3O (published) | 81.4 | 82.6 | 96.2 | 66.6 | 57.4 | 76.8 |
+| baseline (real image) | 94.2 | 94.4 | 98.8 | 82.4 | 71.1 | **88.18** |
+| + AIMNet2 charges (§4.3) | 93.2 | 93.0 | 99.2 | 83.0 | 69.7 | **87.62** |
+| no image (4d) | 92.8 | 93.4 | 97.8 | 80.2 | 72.1 | **87.26** |
+
+Exact McNemar on the paired per-instance outcomes:
+
+| Comparison | Δ (pts) | only A | only B | p |
+| --- | ---: | ---: | ---: | ---: |
+| real vs no-image | +0.92 | 149 | 126 | 0.185 |
+| real vs AIMNet2 | +0.56 | 112 | 98 | 0.37 |
+| no-image vs AIMNet2 | −0.36 | 118 | 127 | 0.609 |
+
+**Reading.** Removing the image from training entirely costs 0.92 points, not significant
+(95% CI **[−0.42, +2.24]**). All three arms are statistically indistinguishable and each wins at
+least one task — real takes BDP/BDQ, AIMNet2 takes BPQ/DPQ, no-image takes BDPQ, the hardest. That
+alternation is noise, not a modality effect. The defensible claim is bounded: **the image is worth
+at most ~2 points and cannot be distinguished from zero.**
+
+All four systems share the same task ordering (BPQ easiest, BDPQ hardest), which is the §4.4
+DRD2 bottleneck reappearing — a property of the benchmark, not of any model.
+
+**Comparability of the arms (important).** The four arms do not control the same thing:
+
+| Comparison | Models | Isolates | Strength |
+| --- | --- | --- | --- |
+| real vs no-image | two, trained identically but for the image | image in training **and** test, both in-distribution | **the clean one** |
+| real vs blank/mismatch (§4.1) | one model, test-time swap | sensitivity to perturbed input | confounded |
+| no-image vs blank | two models, one perturbed | nothing cleanly | weakest |
+
+Two consequences. (1) The §4.1 mismatch result (−4.3 pts, p = 5.4e-08) shows the model is disturbed
+by a *wrong* image, but the mismatch arm was trained on consistent pairs and tested on inconsistent
+ones — an out-of-distribution input, and any model degrades under OOD input. It is **not** evidence
+that the model extracts information from the depiction. Separating those needs a trained mismatch
+arm (~11 h). (2) The headline should rest on **real vs no-image**, which is unaffected.
+
+**Caveats.** Single training runs with no seed-variance estimate, so a 0.92-point gap cannot be
+compared against run-to-run noise; a second baseline seed (~11 h) is the cheapest fix. The GeLLM3O
+row is published reference, not rerun. n = 2,496 counts (molecule, task) **instances**, not
+molecules — only 1,937 sources are unique, so discordant pairs are mildly clustered and exact
+McNemar is slightly anti-conservative; this can only lower p, so the nulls are safe. The
+partner-checkpoint question (§7) is load-bearing: if the baseline arm used different
+hyperparameters, §4.3 and §4.5 both compare a modality difference confounded with a training
+difference.
+
+**Artifacts.** `docs/artifacts/noimage_mcnemar.json` (4-arm), `docs/artifacts/three_arm_mcnemar.json`.
+
+---
+
 ## 5. Risk register
 
 ### ✅ Closed (verified 2026-11-26)
@@ -672,17 +745,23 @@ IND tasks. GeLLM3O trains with 5 instruction paraphrases per task vs. our 2.16 �
 | C / 4b — AIMNet2 features as input | ✅ done 11-29, **null**. Results in §4.3. |
 | C / 4e — Per-task failure modes | ✅ done 11-29. DRD2 is the bottleneck. Results in §4.4. |
 | C / 4c — AIMNet2 at evaluation | ⬜ **P2**, cheap — candidates and oracles already exist. |
-| C / 4d — No-image training arm | ⬜ **P3**, ~15–20 h unattended. Closes the last attribution hole. |
+| C / 4d — No-image training arm | ✅ done 11-30, **null**. Results in §4.5. Now the headline result. |
 | C / 4a — Region-module mini-ablation | ⚠️ dropped unless everything else lands early. |
 | D — Iterative optimization | ⬜ open. |
 | E — Poster (due Dec 8) | ⬜ open. |
 
 ### Remaining work
 
-Nine days to the poster (Dec 8). Ordered by expected value per GPU-hour, not by ambition:
-**4e** (free) ✅ done 11-29 → §4.4; **4c next** (cheap, no training); **4d third** (one
-unattended overnight run); **4a dropped** unless everything else lands early. 4d and 4a compete
-for the same GPUs; 4c does not compete with anything.
+Eight days to the poster (Dec 8). **4e** ✅ 11-29 → §4.4; **4d** ✅ 11-30 → §4.5 (11.3 h, now
+the headline). Remaining, by expected value per GPU-hour:
+
+1. **Partner checkpoint provenance (§7)** — free, and load-bearing. If the baseline arm's
+   hyperparameters differ, §4.3 and §4.5 both confound modality with training config.
+2. **4c — AIMNet2 at evaluation** — cheap, no training; candidates and oracles already exist.
+3. **Second baseline seed** (~11 h) — gives the run-to-run variance the two nulls currently lack.
+4. **Trained mismatch arm** (~11 h) — would turn the §4.1 mismatch observation into a result
+   rather than a possible OOD artifact. Only if 2 and 3 land first.
+5. **4a — region module** — dropped unless everything else lands early.
 
 > **⚠️ All six oracles are pure 2D graph functions** — `plogp` = Crippen MolLogP − SA score −
 > ring penalty; `qed` = RDKit 2D descriptors; `drd2` = SVM on ECFP; `bbbp`/`hia`/`mutagenicity` =
@@ -931,6 +1010,9 @@ Still open:
 
 | Date | Decision |
 | --- | --- |
+| 11-30 | **Headline moves to 4d (no-image training), not the blank-image ablation.** Only 4d compares two models that are both in-distribution at test; blank/mismatch are test-time perturbations and confound information content with OOD sensitivity. |
+| 11-30 | **State the null as a bound, not an absence.** 95% CI [−0.42, +2.24] pts; "at most ~2 points, indistinguishable from zero" is defensible where "the image does nothing" is not. |
+| 11-30 | **Seed oracle caches from the baseline table** before scoring a new arm. Gives 0 drift on 111,461 shared molecules and ~40% less GPU work; avoids the 1e-7 ADMET nondeterminism reconciliation done by hand for §4.3. |
 | 11-26 | **Do not redo the evaluation.** Partner owns it; the calibration gate is self-enforcing. Collect artifacts only. |
 | 11-26 | **Phase B before Phase C.** Attribution is the scientific core and is untouched; everything else elaborates a claim we cannot yet support. |
 | 11-26 | **Decline conformer ensembles** despite being affordable — the oracles are 2D, so strain cannot move the metric. |

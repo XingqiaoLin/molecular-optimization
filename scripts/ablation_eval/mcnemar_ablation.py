@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """Paired significance test for the image-modality ablation (real / blank / mismatch).
 
-The three modes score the SAME 2,496 molecules, so the per-molecule outcomes are paired and
+The modes score the SAME 2,496 evaluation instances (molecule x task; only 1,937 sources are
+unique), so the per-instance outcomes are paired and
 independent-proportion tests do not apply. McNemar's exact test conditions on the discordant
 pairs -- molecules one mode solved and the other did not -- which is the only information a
 paired comparison carries.
