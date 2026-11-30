@@ -25,7 +25,7 @@ IND_TASKS = {
 
 
 def model_messages(row: dict) -> list[dict]:
-    images = iter(row["images"])
+    images = iter(row.get("images", []))   # a no-image dataset (Task 4d) has no  key
     result = []
     for message in row["messages"]:
         if message["role"] == "assistant":
@@ -62,11 +62,14 @@ def main() -> None:
     parser.add_argument(
         "--image-mode",
         default="real",
-        choices=["real", "blank", "mismatch"],
+        choices=["real", "blank", "mismatch", "none"],
         help="real: the molecule's own depiction (control). blank: a white image of identical "
              "size. mismatch: a different molecule's depiction. Blank vs real tests whether the "
              "image is read at all; mismatch vs blank tests whether a WRONG image actively "
-             "misleads, separating 'ignores the image' from 'uses the image'.",
+             "misleads, separating 'ignores the image' from 'uses the image'. none: no image "
+             "at all -- for a dataset built by make_noimage_dataset.py, whose rows carry no "
+             "`images` field and no <image> token (Task 4d). Not interchangeable with blank: "
+             "blank still spends image tokens, none does not.",
     )
     parser.add_argument("--mismatch-seed", type=int, default=0,
                         help="Seed for the deterministic mismatch pairing")
@@ -154,6 +157,8 @@ def main() -> None:
         ]
         images = []
         for row in sub_batch:
+            if args.image_mode == "none":
+                continue
             for path in row["images"]:
                 # Always read the real image's size first: Qwen-VL turns an image into a
                 # size-dependent number of patch tokens, so a substitute of different
@@ -170,7 +175,8 @@ def main() -> None:
                         other = other.convert("RGB")
                         images.append(other if other.size == real_size
                                       else other.resize(real_size, Image.BICUBIC))
-        inputs = processor(text=texts, images=images, padding=True, return_tensors="pt").to("cuda:0")
+        inputs = processor(text=texts, images=images or None, padding=True,
+                           return_tensors="pt").to("cuda:0")
         with torch.autocast("cuda", dtype=torch.bfloat16):
             generated = model.generate(
                 **inputs,

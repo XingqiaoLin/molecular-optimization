@@ -13,5 +13,5 @@ Both need the `aimnet2_csp` environment:
 
 ```bash
 CUDA_VISIBLE_DEVICES=0 /home/jarret/miniconda3/envs/aimnet2_csp/bin/python \
-  scripts/relax_tests/compare_relax.py --conf-dir /data/jarret/molecular_optimization/conformers --n 200
+  scripts/aimnet2/relax_tests/compare_relax.py --conf-dir /data/jarret/molecular_optimization/conformers --n 200
 ```

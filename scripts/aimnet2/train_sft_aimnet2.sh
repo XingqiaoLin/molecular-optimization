@@ -5,7 +5,7 @@ set -euo pipefail
 #
 # This is scripts/train_sft.sh with ONE variable changed: the dataset carries a per-atom
 # feature block (partial charges, optionally atomic energy residuals) injected into the user
-# turn by scripts/make_aimnet2_dataset.py. EVERY hyperparameter below is deliberately
+# turn by scripts/aimnet2/make_aimnet2_dataset.py. EVERY hyperparameter below is deliberately
 # identical to train_sft.sh -- lr, schedule, LoRA config, global batch size, seed, epochs.
 # If you change one here, change it there too or the ablation is not a matched pair.
 #
@@ -18,9 +18,9 @@ set -euo pipefail
 #      with train_sft.sh, before comparing.
 #
 # Build the data first:
-#   python scripts/make_aimnet2_dataset.py --in-file  $DATA_DIR/train.jsonl \
+#   python scripts/aimnet2/make_aimnet2_dataset.py --in-file  $DATA_DIR/train.jsonl \
 #                                          --out-file $AUG_DIR/train.jsonl
-#   python scripts/make_aimnet2_dataset.py --in-file  $DATA_DIR/valid_2048.jsonl \
+#   python scripts/aimnet2/make_aimnet2_dataset.py --in-file  $DATA_DIR/valid_2048.jsonl \
 #                                          --out-file $AUG_DIR/valid_2048.jsonl
 #
 # Cost note: the feature block roughly 2.5x's sequence length (median 227 -> 562 tokens), so
@@ -68,7 +68,7 @@ VAL_FILE="$AUG_DIR/valid_2048.jsonl"
 
 if [ ! -f "$TRAIN_FILE" ]; then
   echo "ERROR: $TRAIN_FILE not found. Build the augmented dataset first:"
-  echo "  python scripts/make_aimnet2_dataset.py --in-file $DATA_DIR/train.jsonl --out-file $TRAIN_FILE"
+  echo "  python scripts/aimnet2/make_aimnet2_dataset.py --in-file $DATA_DIR/train.jsonl --out-file $TRAIN_FILE"
   exit 1
 fi
 
@@ -187,5 +187,5 @@ done
 echo "[$(date -Is)] TRAIN_DONE CKPT=$(cat "$DONE_MARK")"
 echo
 echo "Evaluate against the baseline on the SAME augmented test prompts:"
-echo "  python scripts/make_aimnet2_dataset.py --in-file $DATA_DIR/test.jsonl --out-file $AUG_DIR/test.jsonl"
+echo "  python scripts/aimnet2/make_aimnet2_dataset.py --in-file $DATA_DIR/test.jsonl --out-file $AUG_DIR/test.jsonl"
 echo "  # then infer_beam20.py --adapter <this ckpt> --data $AUG_DIR/test.jsonl"

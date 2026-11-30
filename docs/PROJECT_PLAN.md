@@ -138,6 +138,9 @@ remove it.
 
 ### RDKit / AIMNet2 feature pipeline (built 2026-11-26)
 
+All of it lives in `scripts/aimnet2/` (see that directory's README); the no-image arm of Task 4d
+is in `scripts/noimage/`, and the paired statistical tests are in `scripts/ablation_eval/`.
+
 Three new scripts. Environment is **`aimnet2_csp`** (`/home/jarret/miniconda3/envs/aimnet2_csp/bin/python`)
 — rdkit 2026.3.3, torch 2.10.0, aimnet 0.2.0, ase 3.27.0. Not the training env.
 
@@ -151,7 +154,7 @@ molecule (a tin compound) falls outside AIMNet2's 14 supported elements
 (`H B C N O F Si P S Cl As Se Br I`). Median 47 atoms incl. H, p99 = 77. 26,683 molecules carry a
 nonzero formal charge; AIMNet2 takes charge as input, so these are handled.
 
-#### `scripts/gen_conformers.py` — CPU, ~50 min on 96–112 cores
+#### `scripts/aimnet2/gen_conformers.py` — CPU, ~50 min on 96–112 cores
 
 **One** ETKDGv3 conformer per molecule (seed `0xF00D`), MMFF94-optimized up to 500 iterations.
 Falls back to random coordinates if embedding fails; keeps ETKDG geometry and flags `mmff_fail`
@@ -169,7 +172,7 @@ excluded downstream). Two apparent anomalies were false alarms from the checker'
 34,517 sub-1.0 Å contacts are ordinary **O–H bonds** at ~0.97 Å, and the one "fragmented"
 molecule is a **C–I bond** at 2.28 Å.
 
-#### `scripts/aimnet2_features.py` — GPU, multi-GPU via `--rank`/`--world`
+#### `scripts/aimnet2/aimnet2_features.py` — GPU, multi-GPU via `--rank`/`--world`
 
 Batched AIMNet2 (`aimnet2`, wb97m-d3). Molecules are sorted by atom count so padding stays cheap;
 batches are capped by a padded-atom budget. The padded grid is an internal convenience only —
@@ -196,7 +199,7 @@ appended H). **To align features to canonical SMILES token positions for prompt 
 must canonicalize and read `mol.GetProp('_smilesAtomOutputOrder')`** — the stored indices will
 not line up on their own. This is the step most likely to be silently wrong later.
 
-#### `scripts/relax_tests/` — optimizer validation
+#### `scripts/aimnet2/relax_tests/` — optimizer validation
 
 `compare_relax.py` relaxes the same molecules three ways and reports agreement. Written because
 the batched optimizers are custom code and "faster but unvalidated" is a bad trade on this
@@ -236,7 +239,7 @@ pairwise term produced NaN. Width-dependent, so it hit large molecules: 323 of 1
 81–139 atoms. The dangerous part was the silence — `max_f < fmax` is False for NaN, so a
 molecule left the active set on step 1 and was written out as `relax_converged=True`.
 
-**The fix** (`call_padded` in `scripts/aimnet2_features.py`). Batches are still assembled on the
+**The fix** (`call_padded` in `scripts/aimnet2/aimnet2_features.py`). Batches are still assembled on the
 padded grid, so the L-BFGS/FIRE math validated against ASE is untouched; only the calculator
 boundary changed. `call_padded` strips padded slots, hands AIMNet2 the flat atom list plus
 `mol_idx` (its native internal representation), and scatters per-atom outputs back onto the
@@ -258,7 +261,7 @@ recurrence cannot be silent.
 Throughput unchanged (47.6 mol/s). Agreement with the old run proves only consistency, and the
 19 rescued molecules had no old value at all, so they were re-relaxed against the independent
 serial ASE reference at **width = 139, the width that produced the NaN**
-(`scripts/relax_tests/validate_padfix.py`): median |ΔE| 0.0036 eV, median RMSD 0.0060 Å, all 25
+(`scripts/aimnet2/relax_tests/validate_padfix.py`): median |ΔE| 0.0036 eV, median RMSD 0.0060 Å, all 25
 converged — the same agreement as the size-matched controls (0.0023 eV, 0.0036 Å).
 
 **Re-run complete (2026-11-27).** All 37 shards regenerated into
@@ -271,7 +274,7 @@ and no guard warnings. **Use `aimnet2_feats_fixed/`, not `aimnet2_feats_relaxed/
 | `aimnet2_feats_fixed/` (new) | 184,216 | **0** | **184,129 (99.953%)** | **0** |
 
 Net +272 genuinely converged molecules and every silent failure gone, so no filtering is needed
-any more. The old directory is kept only because `scripts/relax_tests/validate_padfix.py` reads
+any more. The old directory is kept only because `scripts/aimnet2/relax_tests/validate_padfix.py` reads
 it to locate the formerly-broken molecules; it is otherwise superseded.
 
 > Expect small legitimate differences on re-run: removing padding changes the floating-point
@@ -295,13 +298,13 @@ the poster without that qualification.
 ```bash
 ENV=/home/jarret/miniconda3/envs/aimnet2_csp/bin/python
 # conformers (CPU)
-nice -n 10 $ENV scripts/gen_conformers.py \
+nice -n 10 $ENV scripts/aimnet2/gen_conformers.py \
   --smiles-file /data/jarret/molecular_optimization/sources_supported.txt \
   --out-dir /data/jarret/molecular_optimization/conformers --workers 112 --shard-size 5000
 
 # features + relaxation, 3 GPUs
 for i in 0 1 2; do
-  CUDA_VISIBLE_DEVICES=$i $ENV scripts/aimnet2_features.py \
+  CUDA_VISIBLE_DEVICES=$i $ENV scripts/aimnet2/aimnet2_features.py \
     --conf-dir /data/jarret/molecular_optimization/conformers \
     --out-dir  /data/jarret/molecular_optimization/aimnet2_feats_relaxed \
     --device cuda:0 --rank $i --world 3 \
@@ -437,7 +440,7 @@ Partial charges (per heavy atom, SMILES order): N-0.64 C-0.05 C-0.12 ... O-0.37
 Everything else is held fixed — same CPT base, same LoRA (r=64, α=128), same 745,260 rows in the
 same order, same 23,290 optimizer steps at global batch 32, lr 5e-5, seed 42. The prompt's source
 SMILES is an exact string match for the conformer key, so `MolFromSmiles` reproduces the feature
-atom order with no canonicalization step; `scripts/make_aimnet2_dataset.py` re-parses and asserts
+atom order with no canonicalization step; `scripts/aimnet2/make_aimnet2_dataset.py` re-parses and asserts
 the element sequence, so a silent misalignment cannot pass. Energy residuals were available but
 **not used** — charge-only, because AIMNet2's energy partition is model-internal rather than a
 physical observable, and it halves the added tokens.
@@ -543,12 +546,33 @@ and the same candidate.
 | DPQ | 17.1 | 20.4 | — | 6.8 | — | — |
 | BDPQ | 11.8 | 6.9 | 13.9 | 4.2 | 0.7 | 0.7 |
 
-**Finding: DRD2 is the bottleneck, in both failure modes, in every task that contains it.**
+**Finding: DRD2 is the bottleneck, in both failure modes, in every task that contains it —
+for every model on the benchmark, not just ours.**
 Its marginal runs 1–15 points below every other objective, which sit at 98–100% throughout (A).
 It accounts for 37–57% of each task's failures while nothing else exceeds 11% (C). Every
 DRD2-containing pair conflicts at 7–21% against 0–7% for every pair without it (E). And across
 rows, the one task that omits DRD2 scores highest at 98.8% while the task combining it with three
 others scores lowest at 71.1%.
+
+**F. The ordering holds for every published model** (SRs from the §4 table; no new compute).
+
+| model | highest | lowest | rank corr vs ours | mean WITH drd2 | WITHOUT | gap |
+| --- | --- | --- | ---: | ---: | ---: | ---: |
+| Ours (baseline arm) | BPQ | BDPQ | 1.000 | 85.5 | 98.8 | +13.3 |
+| GeLLM3O-P(4) Mistral | BPQ | BDPQ | 1.000 | 72.0 | 96.2 | +24.2 |
+| GeLLM3O-P(6) Mistral | BPQ | BDPQ | 1.000 | 70.9 | 96.8 | +25.9 |
+| LlaSMol Mistral | BPQ | BDPQ | 0.900 | 28.2 | 86.0 | +57.8 |
+| Claude-3.5 (5-shot) | BPQ | BDPQ | 0.900 | 28.7 | 76.8 | +48.1 |
+
+Two Mistral fine-tunes and a prompted Claude put BPQ first and BDPQ last, exactly as we do. The
+DRD2-free task beats the DRD2 mean by 13–58 points in every system, so the explanation below is
+not a story about our checkpoint.
+
+**And the gap is smallest for us: +13.3 against GeLLM3O-P(4)'s +24.2.** We do not merely score
+higher on average, we close roughly half of the hard-objective penalty. This is a sharper and
+more defensible claim than the headline mean, and — unlike §4.1–§4.3 — it is a positive result.
+It is still subject to the four-confounds caveat in §6: it says *that* our system handles DRD2
+better, not *why*.
 
 This is a property of the benchmark, not of our model. `drd2` is a binary activity classifier —
 an SVM over ECFP fingerprints where most molecules sit near zero and improvement means hitting a
@@ -927,6 +951,7 @@ Still open:
 | 11-29 | **Priority for the last nine days: 4e → 4c → 4d, 4a dropped.** Ordered by expected value per GPU-hour. 4a is the only remaining item needing both an annotation pipeline and a training run. |
 | 11-29 | **4d (no-image training) is worth running but is not the priority.** §4.1 cannot rule out training-time scaffolding, so 4d is the only experiment that can — but with ViT and aligner frozen and the model already ignoring the image at inference, another null is the likely outcome. Run it on otherwise-idle GPUs; cut it first if they are contested. |
 | 11-29 | **4e done: DRD2 is the bottleneck, not a plogp/QED trade-off.** It accounts for 37–57% of failures in every task containing it; the one task without it scores highest (98.8%). BDPQ is 62% unreachable-objective failures, DPQ is 57% combination failures — the two low tasks are low for *different* reasons. §4.4. |
+| 11-29 | **The DRD2 effect is benchmark-wide, and our DRD2 gap is the smallest.** All five published models rank BPQ highest and BDPQ lowest (rank corr 0.9–1.0). With-vs-without-DRD2 gap: ours +13.3, GeLLM3O-P(4) +24.2, LlaSMol +57.8. The first positive result in the project. §4.4 table F. |
 
 ---
 

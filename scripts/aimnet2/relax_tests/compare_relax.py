@@ -5,7 +5,7 @@ Relaxes the same molecules with ase-lbfgs (reference), lbfgs and fire, then repo
 agreement in final energy and geometry. Agreement to within optimizer tolerance means the
 batched implementations are trustworthy; disagreement means there is a bug in them.
 
-    python scripts/relax_tests/compare_relax.py --conf-dir <dir> --n 200 --device cuda:0
+    python scripts/aimnet2/relax_tests/compare_relax.py --conf-dir <dir> --n 200 --device cuda:0
 """
 from __future__ import annotations
 
