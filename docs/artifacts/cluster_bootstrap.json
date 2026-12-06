@@ -1,0 +1,74 @@
+{
+ "n_instances": 2496,
+ "n_source_clusters": 1937,
+ "resamples": 10000,
+ "seed": 0,
+ "results": [
+  {
+   "k": 1,
+   "a": "real",
+   "b": "aimnet2",
+   "delta_points": -1.6827,
+   "p_bootstrap": 0.1464,
+   "ci95": [
+    -3.9351,
+    0.5988
+   ]
+  },
+  {
+   "k": 1,
+   "a": "real",
+   "b": "noimage",
+   "delta_points": 1.6426,
+   "p_bootstrap": 0.179,
+   "ci95": [
+    -0.692,
+    4.0615
+   ]
+  },
+  {
+   "k": 1,
+   "a": "aimnet2",
+   "b": "noimage",
+   "delta_points": 3.3253,
+   "p_bootstrap": 0.0042,
+   "ci95": [
+    0.972,
+    5.7458
+   ]
+  },
+  {
+   "k": 20,
+   "a": "real",
+   "b": "aimnet2",
+   "delta_points": 0.5609,
+   "p_bootstrap": 0.394,
+   "ci95": [
+    -0.685,
+    1.8168
+   ]
+  },
+  {
+   "k": 20,
+   "a": "real",
+   "b": "noimage",
+   "delta_points": 0.9215,
+   "p_bootstrap": 0.2216,
+   "ci95": [
+    -0.5714,
+    2.3591
+   ]
+  },
+  {
+   "k": 20,
+   "a": "aimnet2",
+   "b": "noimage",
+   "delta_points": 0.3606,
+   "p_bootstrap": 0.6248,
+   "ci95": [
+    -0.9797,
+    1.7419
+   ]
+  }
+ ]
+}

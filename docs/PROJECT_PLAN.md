@@ -29,6 +29,10 @@ test: both models are trained identically but for the image and both are evaluat
 The bounded claim is that **the image is worth at most ~2 points and cannot be distinguished from
 zero.** Removing the depiction at inference only (§4.1) agrees, at 1.1 points, p = 0.11.
 
+**Scale of the numbers (2026-12-06).** All SR figures here are best-of-20 with *oracle*
+selection. Under single-candidate selection the baseline scores **44.0%**, not 88.2% (§4.6). The
+modality conclusion is unchanged at both budgets; only the scale differs.
+
 **Extended answer (2026-11-29).** The same holds for a modality the SMILES genuinely lacks:
 feeding AIMNet2 partial charges per heavy atom changes nothing (87.62% vs 88.18%, p = 0.37, §4.3).
 Across all three arms the SMILES string is sufficient, and the +11.3-point gain over GeLLM3O comes
@@ -679,6 +683,75 @@ difference.
 
 ---
 
+### 4.6 How much of the headline is hindsight? (Task 4c part 1, 2026-12-06)
+
+Every SR in §4.1–§4.5 — ours and GeLLM3O's — is **best-of-20 with oracle selection**: a molecule
+counts as solved if *any* of the 20 beams improves every property, and the oracle reveals which.
+No user has that oracle. At deployment you pick one candidate and synthesize it. This section
+recomputes the same metric under selection rules a user could actually apply.
+
+`beam` is the model's own ordering (HF beam search sorts by mean per-token log-probability). That
+is **typicality, not quality** — the model never sees the oracles.
+
+**Result.** `scripts/eval_protocol/sr_ladder.py`, n = 2,496 instances, IND/`seen`.
+
+| arm | SR@1 | SR@2 | SR@5 | SR@10 | SR@20 | random beam | **@20 − @1** |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| real | 44.03 | 57.69 | 73.68 | 82.17 | **88.18** | 40.14 | 44.15 |
+| + AIMNet2 charges | 45.71 | 58.21 | 73.88 | 82.65 | **87.62** | 41.44 | 41.91 |
+| no image | 42.39 | 55.77 | 72.00 | 81.29 | **87.26** | 38.93 | 44.87 |
+
+SR@20 reproduces §4.5's headline exactly, by an independent code path — the table's correctness
+check.
+
+**Two findings.**
+
+1. **Half the reported performance is hindsight.** 88.2% → **44.0%** when the model must commit to
+   one candidate. The protocol roughly doubles apparent capability, and it is GeLLM3O's protocol
+   too, so their 76.8% carries the same inflation.
+2. **The model cannot rank its own outputs.** SR@1 = 44.03 against a random-beam floor of 40.14:
+   beam rank is worth **+3.9 points over guessing**. The model usually *produces* a working
+   candidate and usually cannot *identify* it. That 44-point gap between generation and selection
+   is the entire case for physics reranking (4c part 2).
+
+**Does the modality conclusion survive realistic selection?** Tested, because the arm ordering
+flips at SR@1. Significance uses `scripts/ablation_eval/cluster_bootstrap.py`, which resamples the
+**1,937 unique source molecules** rather than the 2,496 instances: an instance is a (molecule,
+task) pair, 371 molecules appear in more than one task, and exact McNemar's independence
+assumption is therefore violated in the anti-conservative direction. Every p below rose relative
+to McNemar, confirming that diagnosis.
+
+| k | comparison | Δ | p (cluster bootstrap) | 95% CI |
+| --- | --- | ---: | ---: | --- |
+| 1 | real vs no-image | +1.64 | 0.179 | [−0.69, +4.06] |
+| 1 | real vs AIMNet2 | −1.68 | 0.146 | [−3.94, +0.60] |
+| 1 | **AIMNet2 vs no-image** | **+3.33** | **0.0042** | [+0.97, +5.75] |
+| 20 | real vs no-image | +0.92 | 0.222 | [−0.57, +2.36] |
+| 20 | real vs AIMNet2 | +0.56 | 0.394 | [−0.68, +1.82] |
+| 20 | AIMNet2 vs no-image | +0.36 | 0.625 | [−0.98, +1.74] |
+
+**Yes — the §4.5 answer is unchanged.** `real vs no-image` is null at both budgets. The image adds
+nothing under realistic selection either.
+
+**One cell is significant, and we do not claim it.** AIMNet2 beats no-image by 3.3 points at SR@1
+(p = 0.0042; Bonferroni over all six tests, 0.025). It survives clustering, but we decline to
+build on it: the image-only arm sits statistically **between** the two and is distinguishable from
+neither, which is the signature of an underpowered comparison rather than a real ordering; the
+comparison was **post-hoc**, run because the ordering flipped; and with one seed per arm we have
+no run-to-run variance against which to judge a 3-point swing. Report it, attribute nothing.
+
+**For the poster.** The ladder is a statement about MuMOInstruct's protocol, not about us, and it
+applies to the published baseline equally. Quote both numbers: *88.2% best-of-20 with oracle
+selection, 44.0% for the model's single best guess.*
+
+**Caveat.** Beam search's length normalization biases the top beam toward uniformly-confident
+sequences, which in SMILES favours shorter, more conventional strings — a property of the decoder,
+not of the chemistry.
+
+**Artifacts.** `docs/artifacts/sr_ladder.json`, `docs/artifacts/cluster_bootstrap.json`.
+
+---
+
 ## 5. Risk register
 
 ### ✅ Closed (verified 2026-11-26)
@@ -744,7 +817,7 @@ IND tasks. GeLLM3O trains with 5 instruction paraphrases per task vs. our 2.16 �
 | B — Modality ablation | ✅ done 11-27. Results in §4.1–§4.2. |
 | C / 4b — AIMNet2 features as input | ✅ done 11-29, **null**. Results in §4.3. |
 | C / 4e — Per-task failure modes | ✅ done 11-29. DRD2 is the bottleneck. Results in §4.4. |
-| C / 4c — AIMNet2 at evaluation | ⬜ **P2**, cheap — candidates and oracles already exist. |
+| C / 4c — AIMNet2 at evaluation | 🟡 part 1 (SR ladder) ✅ 12-06 → §4.6. Part 2 (plausibility filter, physics rerank) ⬜. |
 | C / 4d — No-image training arm | ✅ done 11-30, **null**. Results in §4.5. Now the headline result. |
 | C / 4a — Region-module mini-ablation | ⚠️ dropped unless everything else lands early. |
 | D — Iterative optimization | ⬜ open. |
@@ -757,7 +830,9 @@ the headline). Remaining, by expected value per GPU-hour:
 
 1. **Partner checkpoint provenance (§7)** — free, and load-bearing. If the baseline arm's
    hyperparameters differ, §4.3 and §4.5 both confound modality with training config.
-2. **4c — AIMNet2 at evaluation** — cheap, no training; candidates and oracles already exist.
+2. **4c — AIMNet2 at evaluation** — part 1 (SR ladder) ✅ 12-06 → §4.6, and it found a
+   44-point generation-vs-selection gap. Part 2 (plausibility filter, physics rerank) is the
+   only remaining experiment; ~1–2 h, no training.
 3. **Second baseline seed** (~11 h) — gives the run-to-run variance the two nulls currently lack.
 4. **Trained mismatch arm** (~11 h) — would turn the §4.1 mismatch observation into a result
    rather than a possible OOD artifact. Only if 2 and 3 land first.
@@ -1010,6 +1085,9 @@ Still open:
 
 | Date | Decision |
 | --- | --- |
+| 12-06 | **Report SR as a ladder, not one number.** Best-of-20 oracle selection is the only figure comparable to the published baseline, so it stays as the headline; SR@1 is quoted beside it because it is the only figure a user could achieve. |
+| 12-06 | **Use the cluster bootstrap for any significant result.** Resampling the 1,937 unique sources rather than the 2,496 instances; exact McNemar stays for nulls, where its anti-conservative bias is harmless. |
+| 12-06 | **Do not attribute the AIMNet2-vs-no-image SR@1 gap.** Significant (p = 0.0042) but post-hoc, intransitive with the image-only arm, and unsupported by any seed-variance estimate. |
 | 11-30 | **Headline moves to 4d (no-image training), not the blank-image ablation.** Only 4d compares two models that are both in-distribution at test; blank/mismatch are test-time perturbations and confound information content with OOD sensitivity. |
 | 11-30 | **State the null as a bound, not an absence.** 95% CI [−0.42, +2.24] pts; "at most ~2 points, indistinguishable from zero" is defensible where "the image does nothing" is not. |
 | 11-30 | **Seed oracle caches from the baseline table** before scoring a new arm. Gives 0 drift on 111,461 shared molecules and ~40% less GPU work; avoids the 1e-7 ADMET nondeterminism reconciliation done by hand for §4.3. |
