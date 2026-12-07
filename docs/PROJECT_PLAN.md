@@ -29,8 +29,10 @@ test: both models are trained identically but for the image and both are evaluat
 The bounded claim is that **the image is worth at most ~2 points and cannot be distinguished from
 zero.** Removing the depiction at inference only (§4.1) agrees, at 1.1 points, p = 0.11.
 
-**Scale of the numbers (2026-12-06).** All SR figures here are best-of-20 with *oracle*
-selection. Under single-candidate selection the baseline scores **44.0%**, not 88.2% (§4.6). The
+**Scale of the numbers (2026-12-06, extended 12-07).** All SR figures here are best-of-20 with
+*oracle* selection and no gate of any kind. The baseline scores **44.0%** under single-candidate
+selection (§4.6), **75.8%** under magnitude + similarity + plausibility gates (§4.9), and
+**32.9%** under both. The
 modality conclusion is unchanged at both budgets; only the scale differs.
 
 **Strengthened (2026-12-07).** Widening the beam to 80 closes the gap entirely: the two arms
@@ -38,6 +40,10 @@ converge to the same ~93.1% ceiling and the image's lead decays +0.72 → +0.69 
 (§4.7). The null is no longer only statistical — the text-only arm does not merely score alike, it
 *reaches the same molecules*. The image buys a head start of under a point, within the protocol's
 own ±0.6-point jitter.
+
+The arms are also **equally plausible chemically**: 6.4 / 6.2 / 6.3% of winning candidates fail
+RDKit embedding outright, against 1.9% for real molecules (§4.8). The gap is now null on four
+independent axes — oracle SR, SR@1, wide-beam ceiling, and physical plausibility.
 
 **Extended answer (2026-11-29).** The same holds for a modality the SMILES genuinely lacks:
 feeding AIMNet2 partial charges per heavy atom changes nothing (87.62% vs 88.18%, p = 0.37, §4.3).
@@ -847,6 +853,190 @@ arms do not merely score alike, they converge to the same ceiling. The image buy
 under a point, inside the protocol's own noise. **A second training seed remains the only thing
 that would let us put a number on that head start rather than bounding it.**
 
+### 4.8 Do the successes survive a physics filter? (Task 4c part 2, 2026-12-07)
+
+§4.6 showed half the headline is oracle hindsight. This asks whether what remains is *chemistry*.
+MuMOInstruct applies no plausibility gate, and its oracles are 2D graph models that will score a
+structure no chemist would draw.
+
+**Method.** Every candidate SMILES across the three arms (103k unique) → RDKit ETKDGv3 + MMFF
+conformer → AIMNet2 (wb97m-d3) relaxation. The score is the **element-normalized energy residual**
+(per-atom energy minus that element's mean, averaged over heavy atoms), with cuts calibrated on the
+**184,216 real source molecules** — so "implausible" means *unusual against actual drug-like
+chemistry*, not an arbitrary threshold. Three further flags need no threshold at all: RDKit cannot
+embed it, the relaxation did not converge, or the relaxed geometry has an atomic clash.
+
+| arm | SR | p95 | p99 | p99.9 | coverage |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| image + SMILES | 88.18 | 84.90 (−3.29) | **86.54** (−1.64) | 87.10 (−1.08) | 96.5% |
+| + AIMNet2 charges | 87.62 | 85.10 (−2.52) | **86.38** (−1.24) | 86.58 (−1.04) | 96.5% |
+| no image | 87.26 | 84.50 (−2.76) | **85.82** (−1.44) | 86.22 (−1.04) | 96.2% |
+
+Flag incidence among winning candidates at p99:
+
+| arm | high residual | **embed fail** | unconverged | clash | unsupported element |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| image + SMILES | 1.1% | **6.4%** | 0.4% | 0.0% | 0.0% |
+| + charges | 1.1% | **6.2%** | 0.3% | 0.0% | 0.1% |
+| no image | 1.2% | **6.3%** | 0.3% | 0.0% | 0.0% |
+
+**Four findings.**
+
+1. **The headline survives.** 1.64 points at p99 (88.18 → 86.54, 41 of 2,496 instances). Reported
+   success is not propped up by chemical nonsense. A negative result, and stated as one.
+2. **The real signal is geometric, not energetic.** Energy residual flags ~1.1% of winners, but
+   **6.2–6.4% cannot be embedded by RDKit at all**, against **1.9%** of real source molecules —
+   a **3.3× elevation requiring no threshold**. The conformer stage was meant to be plumbing; it
+   turned out to be the measurement.
+3. **Generation quality is a property of the task, not the modality.** Embed-failure rates are
+   6.4 / 6.2 / 6.3% — indistinguishable across arms. Neither the depiction nor quantum-chemical
+   charges make the chemistry more physical. With §4.7, the modality gap is now null on four
+   independent axes: oracle SR, SR@1, wide-beam ceiling, and physical plausibility.
+4. **Filtering hides no modality effect.** real − no-image is +0.92 unfiltered, +0.72 at p99.
+
+**The single-conformer shortcut is justified, not assumed.** One conformer gives a local minimum,
+so the residual is an upper bound, loosest for flexible molecules. Re-running 1,929 molecules at
+20 ETKDG seeds: mean residual drop **+0.0077 eV/atom** (median +0.0057, p90 +0.0147) — **2.5%** of
+the reference's median→p99.9 spread. Verdict flips to plausible: 25 at p95 (1.30%), **6 at p99
+(0.31%)**, 1 at p99.9 (0.05%). The flip rate *among flagged* molecules is 14.6% at p99, but
+residual accounts for only 1.1% of flags, bounding the SR effect below 0.1 points. Reference and
+candidates are both single-conformer, so the comparison is internally consistent.
+
+**Two bugs this surfaced, both now fixed in the pipeline** (§3):
+
+- `EmbedMolecule` can raise a C++ `Invariant Violation` on pathological geometry, which killed the
+  worker pool and segfaulted. Caught and recorded as `embed_error`. It never fired on curated
+  source molecules — only generated candidates are this broken.
+- AIMNet2 covers a restricted element set. 52 candidates fall outside it, including a cholesterol
+  skeleton with a ring carbon replaced by **calcium** and twenty **tributylstannyl** pyrimidines.
+  They are now flagged `unsupported_element` rather than passing as "no features". At 0.0–0.1% of
+  winners they do not move SR, but they are the clearest illustration of what unconstrained SMILES
+  editing produces — and the oracles scored them without complaint.
+
+**Artifacts.** `docs/artifacts/plausibility.json`, `docs/artifacts/ensemble_sensitivity.json`.
+**Driver.** `scripts/eval_protocol/run_4c.sh`, `run_4c_allarms.sh`.
+
+### 4.9 Every gate at once — the honest number (2026-12-07)
+
+§4.6 and §4.8 each remove one allowance the published metric grants. A third has been sitting in
+§2.2 unmeasured: success requires a **strictly positive** change with **no magnitude threshold**,
+so a plogP gain of 1e-6 counts. `scripts/eval_protocol/combined_gate.py` applies all three gates
+separately and together, so the headline can be quoted against one number instead of three
+scattered caveats.
+
+| gate | meaning |
+| --- | --- |
+| magnitude | improvements must survive rounding to 2 decimals (GeLLM3O report this variant themselves) |
+| similarity | Morgan/Tanimoto to the source ≥ 0.4 — the prompt asks for minimal change; nothing enforces it |
+| plausibility | the AIMNet2 filter of §4.8 at the p99 reference cut |
+
+**Result** (n = 2,496, IND/`seen`). `published` reproduces §4.1's headline exactly — the table's
+correctness check.
+
+| arm | published | magnitude | similarity | plausibility | **ALL** |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| image + SMILES | 88.18 | 78.77 | 86.90 | 86.54 | **75.80** |
+| + AIMNet2 charges | 87.62 | 78.65 | 86.54 | 86.38 | **75.88** |
+| no image | 87.26 | 78.00 | 86.06 | 85.82 | **74.88** |
+
+Dropping oracle selection as well (§4.6), i.e. the model's own single best guess under all three
+gates:
+
+| arm | published @20 | **ALL @20** | published @1 | **ALL @1** |
+| --- | ---: | ---: | ---: | ---: |
+| image + SMILES | 88.18 | 75.80 | 44.03 | **32.85** |
+| + AIMNet2 charges | 87.62 | 75.88 | 45.71 | **33.89** |
+| no image | 87.26 | 74.88 | 42.39 | **30.81** |
+
+**Findings.**
+
+1. **Magnitude is by far the largest gate** — −9.41 points on its own, against −1.64 for
+   plausibility and −1.28 for similarity. The weakness of the published metric is not that it
+   accepts bad molecules; it is that it accepts **arbitrarily small improvements**.
+2. **The model does keep changes minimal.** Tanimoto to source averages 0.62 across winning
+   candidates and only 3.1% fall below 0.4, so the similarity gate costs little. A real positive
+   result: the "minimal structural change" instruction is being followed even though nothing
+   enforces it.
+3. **The gates are largely independent.** Applying all three costs 12.4 points versus 9.4 for
+   magnitude alone, so each removes a mostly different set of successes.
+4. **The modality conclusion is unmoved.** real − no-image is +0.92 published and +0.92 under all
+   gates. Gating reveals no hidden difference between the arms.
+
+**For the poster — one line.** *88.2% as published; **75.8%** once improvements must be visible at
+two decimals, the molecule must stay similar to its source, and the geometry must be physically
+reasonable; **32.9%** if the model must also pick its own candidate without an oracle.*
+
+All three gates are ones the baseline would face equally — this is a statement about the
+MuMOInstruct protocol, not about our system.
+
+**Artifact.** `docs/artifacts/combined_gate.json`.
+
+### 4.10 Can physics pick the winner? (physics reranking, 2026-12-07)
+
+§4.6 exposed a **44-point gap** between what the model generates (88.18 with an oracle choosing
+among 20 beams) and what it selects (44.03 from its own top beam). That gap is the single largest
+number in this study. If a chemistry prior could close part of it, we would have a non-oracle SR@1
+worth reporting. `scripts/eval_protocol/rerank.py` tests exactly that: replace beam rank with a
+descriptor-based choice over the same 20 candidates, changing **nothing** about generation.
+
+Rankers are constrained to be **oracle-free** — no RDKit QED (a target property in 4/5 IND tasks)
+and no SA score (it sits inside plogP). `random` is the floor, `likelihood` (beam rank) is the
+incumbent, `oracle` is the §4.1 ceiling.
+
+**Result** (n = 2,496, IND/`seen`, all 20 beams scored).
+
+| arm | random | likelihood | valid_first | **residual** | strain | tanimoto | oracle |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| image + SMILES | 40.14 | 44.03 | 44.59 | **44.27** | 38.46 | 30.57 | 88.18 |
+| + AIMNet2 charges | 41.44 | 45.71 | 46.31 | **46.59** | 40.58 | 32.01 | 87.62 |
+| no image | 38.93 | 42.39 | 44.03 | **47.04** | 39.22 | 29.49 | 87.26 |
+
+Physics effect (residual − valid_first, i.e. the gain from *ranking* on energy rather than merely
+*filtering out* un-embeddable molecules): **−0.32 / +0.28 / +3.01**.
+
+**Findings.**
+
+1. **Physics reranking does not close the gap.** Three arms give three different answers
+   straddling zero. Against the ~0.6 pt empirical noise floor (§4.6, SR@k non-nesting) the
+   real and AIMNet2 arms are flat; the no-image +3.01 is an outlier with no mechanism — there is
+   no reason the arm *without* images should be the one energy helps.
+2. **The descriptor separates, but selection on it buys nothing.** Successful candidates average
+   an element-normalized residual of 0.0035–0.0049 eV/atom against 0.0170–0.0214 for failures — a
+   consistent ~4× separation in every arm. This is the sharpest form of the result: **the physics
+   signal is real and the oracles are not listening to it.** Separation on the margin does not
+   translate into selection value when the top-20 beams are already a narrow, chemically similar
+   set.
+3. **A tempting mechanism, falsified.** plogP = logP − SA − ring penalty, so the SA term is the
+   one mechanical path from a strain-like 3D descriptor to oracle success; BBBP/DRD2/QED offer
+   none. BDQ is the only IND task without plogP, so the hypothesis predicts residual should fail
+   there and only there. It does for two arms and reverses for the third:
+
+   | task | has plogP? | real | + AIMNet2 | no image |
+   | --- | --- | ---: | ---: | ---: |
+   | bbbp+drd2+plogp | yes | +1.60 | +1.00 | +3.61 |
+   | bbbp+drd2+plogp+qed | yes | +0.40 | +0.20 | +1.40 |
+   | **bbbp+drd2+qed** | **no** | **−6.40** | **−3.40** | **+5.60** |
+   | bbbp+plogp+qed | yes | +4.01 | +1.60 | +6.01 |
+   | drd2+plogp+qed | yes | +1.60 | +5.01 | +6.61 |
+
+   A mechanism that reverses sign between arms on the same task is not a mechanism; at n ≈ 500 per
+   cell these are sampling swings. Recorded because the negative result is load-bearing: we cannot
+   claim the oracles smuggle in synthesizability either.
+4. **Filtering beats ranking, barely.** `valid_first` (prefer the top beam that RDKit can embed in
+   3D) gains +0.56 / +0.60 / +1.64 — small but positive in all three arms, and free. Ranking on
+   energy among those survivors adds nothing on top.
+5. **Strain and similarity are actively harmful** (−5.6 and −13.5 points). Successes are *less*
+   similar to the source than failures (0.62 vs 0.63): the most conservative edit is the one that
+   did not change enough to improve anything.
+
+**Conclusion.** The generation–selection gap is **not** closeable by chemistry priors, because the
+quantity being selected for is a 2D oracle score, not a physical property. Any real improvement in
+non-oracle SR@1 has to come from a better-calibrated model, not a better post-hoc filter. This
+also closes the last open thread from §4.8: the physics features we computed are chemically
+informative and evaluation-irrelevant at the same time, and that tension is itself the finding.
+
+**Artifact.** `docs/artifacts/rerank.json`. **Script.** `scripts/eval_protocol/rerank.py`.
+
 ---
 
 ## 5. Risk register
@@ -914,7 +1104,7 @@ IND tasks. GeLLM3O trains with 5 instruction paraphrases per task vs. our 2.16 �
 | B — Modality ablation | ✅ done 11-27. Results in §4.1–§4.2. |
 | C / 4b — AIMNet2 features as input | ✅ done 11-29, **null**. Results in §4.3. |
 | C / 4e — Per-task failure modes | ✅ done 11-29. DRD2 is the bottleneck. Results in §4.4. |
-| C / 4c — AIMNet2 at evaluation | 🟡 part 1 (SR ladder) ✅ 12-06 → §4.6. Part 2 (plausibility filter, physics rerank) ⬜. |
+| C / 4c — AIMNet2 at evaluation | ✅ part 1 (SR ladder) → §4.6. Part 2 (plausibility filter) → §4.8. Physics rerank → §4.10 (null). All 12-06/07. |
 | C / 4d — No-image training arm | ✅ done 11-30, **null**. Results in §4.5. Now the headline result. |
 | C / 4a — Region-module mini-ablation | ⚠️ dropped unless everything else lands early. |
 | D — Iterative optimization | ⬜ open. |
@@ -927,9 +1117,12 @@ the headline). Remaining, by expected value per GPU-hour:
 
 1. **Partner checkpoint provenance (§7)** — free, and load-bearing. If the baseline arm's
    hyperparameters differ, §4.3 and §4.5 both confound modality with training config.
-2. **4c — AIMNet2 at evaluation** — part 1 (SR ladder) ✅ 12-06 → §4.6, and it found a
-   44-point generation-vs-selection gap. Part 2 (plausibility filter, physics rerank) is the
-   only remaining experiment; ~1–2 h, no training.
+2. **4c — AIMNet2 at evaluation** — part 1 (SR ladder) ✅ 12-06 → §4.6 (44-point
+   generation-vs-selection gap); part 2 (plausibility filter) ✅ 12-07 → §4.8 (headline survives,
+   −1.6 pts; embed failure 3.3× elevated); physics reranking ✅ 12-07 → §4.10 (**null** —
+   −0.32/+0.28/+3.01 across arms; the residual separates successes from failures ~4× but
+   selecting on it gains nothing). The prediction "expect little, the oracles are 2D" was
+   correct. **4c is complete.**
 3. **Second baseline seed** (~11 h) — gives the run-to-run variance the two nulls currently lack.
 4. **Trained mismatch arm** (~11 h) — would turn the §4.1 mismatch observation into a result
    rather than a possible OOD artifact. Only if 2 and 3 land first.
@@ -963,7 +1156,10 @@ not about our model, and it is the strongest available answer to "why are these 
 Cost: minutes of CPU. This should be done before any further training.
 
 
-**4c. AIMNet2 at evaluation** *(P2 — cheap, no training; candidates and oracles already exist).*
+**4c. AIMNet2 at evaluation** — ✅ **DONE (2026-12-06/07). See §4.6, §4.8, §4.10.** Both
+outputs below were produced; the reranking half returned a null. Original plan text follows.
+
+*(P2 — cheap, no training; candidates and oracles already exist).*
 Score the ~50K already-generated candidates. Two outputs neither paper has:
 (i) a **chemical plausibility filter** — GeLLM3O's SR has no similarity or plausibility gate at
 all; (ii) a **non-oracle SR@1** via physics-based reranking of the 20 beams, which addresses the

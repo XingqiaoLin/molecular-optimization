@@ -1,0 +1,329 @@
+{
+ "setting": "seen",
+ "n_instances": 2496,
+ "modes": [
+  "real",
+  "aimnet2",
+  "noimage"
+ ],
+ "rankers": [
+  "random",
+  "likelihood",
+  "valid_first",
+  "residual",
+  "strain",
+  "tanimoto",
+  "oracle"
+ ],
+ "results": {
+  "real": {
+   "SR": {
+    "random": 40.14,
+    "likelihood": 44.03,
+    "valid_first": 44.59,
+    "residual": 44.27,
+    "strain": 38.46,
+    "tanimoto": 30.57,
+    "oracle": 88.18
+   },
+   "gain_over_likelihood": {
+    "random": -3.89,
+    "likelihood": 0.0,
+    "valid_first": 0.56,
+    "residual": 0.24,
+    "strain": -5.57,
+    "tanimoto": -13.46,
+    "oracle": 44.15
+   },
+   "physics_effect": -0.32,
+   "separation": {
+    "residual": {
+     "success": [
+      0.0035,
+      -0.0012,
+      18297
+     ],
+     "failure": [
+      0.0191,
+      0.0097,
+      23113
+     ]
+    },
+    "strain": {
+     "success": [
+      0.4415,
+      0.4023,
+      18297
+     ],
+     "failure": [
+      0.4749,
+      0.4453,
+      23113
+     ]
+    },
+    "tanimoto": {
+     "success": [
+      0.6193,
+      0.6264,
+      18297
+     ],
+     "failure": [
+      0.6319,
+      0.6444,
+      23113
+     ]
+    }
+   },
+   "per_task": {
+    "bbbp+drd2+plogp": {
+     "likelihood": 48.5,
+     "valid_first": 48.5,
+     "residual": 50.1,
+     "strain": 41.08,
+     "tanimoto": 38.48,
+     "oracle": 94.19
+    },
+    "bbbp+drd2+plogp+qed": {
+     "likelihood": 25.25,
+     "valid_first": 25.85,
+     "residual": 25.65,
+     "strain": 21.44,
+     "tanimoto": 14.03,
+     "oracle": 71.14
+    },
+    "bbbp+drd2+qed": {
+     "likelihood": 45.6,
+     "valid_first": 46.4,
+     "residual": 39.2,
+     "strain": 25.4,
+     "tanimoto": 20.0,
+     "oracle": 94.4
+    },
+    "bbbp+plogp+qed": {
+     "likelihood": 70.14,
+     "valid_first": 71.74,
+     "residual": 74.15,
+     "strain": 77.35,
+     "tanimoto": 61.72,
+     "oracle": 98.8
+    },
+    "drd2+plogp+qed": {
+     "likelihood": 30.66,
+     "valid_first": 30.46,
+     "residual": 32.26,
+     "strain": 27.05,
+     "tanimoto": 18.64,
+     "oracle": 82.36
+    }
+   },
+   "n_successful_candidates": 18297,
+   "n_failed_candidates": 23113
+  },
+  "aimnet2": {
+   "SR": {
+    "random": 41.44,
+    "likelihood": 45.71,
+    "valid_first": 46.31,
+    "residual": 46.59,
+    "strain": 40.58,
+    "tanimoto": 32.01,
+    "oracle": 87.62
+   },
+   "gain_over_likelihood": {
+    "random": -4.27,
+    "likelihood": 0.0,
+    "valid_first": 0.6,
+    "residual": 0.88,
+    "strain": -5.13,
+    "tanimoto": -13.7,
+    "oracle": 41.91
+   },
+   "physics_effect": 0.28,
+   "separation": {
+    "residual": {
+     "success": [
+      0.0049,
+      -0.0005,
+      18891
+     ],
+     "failure": [
+      0.017,
+      0.0089,
+      22978
+     ]
+    },
+    "strain": {
+     "success": [
+      0.4175,
+      0.4023,
+      18891
+     ],
+     "failure": [
+      0.4607,
+      0.4414,
+      22978
+     ]
+    },
+    "tanimoto": {
+     "success": [
+      0.6154,
+      0.6207,
+      18891
+     ],
+     "failure": [
+      0.6302,
+      0.64,
+      22978
+     ]
+    }
+   },
+   "per_task": {
+    "bbbp+drd2+plogp": {
+     "likelihood": 50.7,
+     "valid_first": 51.7,
+     "residual": 51.7,
+     "strain": 41.08,
+     "tanimoto": 37.47,
+     "oracle": 93.19
+    },
+    "bbbp+drd2+plogp+qed": {
+     "likelihood": 25.25,
+     "valid_first": 26.65,
+     "residual": 25.45,
+     "strain": 22.65,
+     "tanimoto": 15.63,
+     "oracle": 69.74
+    },
+    "bbbp+drd2+qed": {
+     "likelihood": 50.4,
+     "valid_first": 49.0,
+     "residual": 47.0,
+     "strain": 29.8,
+     "tanimoto": 22.0,
+     "oracle": 93.0
+    },
+    "bbbp+plogp+qed": {
+     "likelihood": 74.15,
+     "valid_first": 76.35,
+     "residual": 75.75,
+     "strain": 80.36,
+     "tanimoto": 62.53,
+     "oracle": 99.2
+    },
+    "drd2+plogp+qed": {
+     "likelihood": 28.06,
+     "valid_first": 27.86,
+     "residual": 33.07,
+     "strain": 29.06,
+     "tanimoto": 22.44,
+     "oracle": 82.97
+    }
+   },
+   "n_successful_candidates": 18891,
+   "n_failed_candidates": 22978
+  },
+  "noimage": {
+   "SR": {
+    "random": 38.93,
+    "likelihood": 42.39,
+    "valid_first": 44.03,
+    "residual": 47.04,
+    "strain": 39.22,
+    "tanimoto": 29.49,
+    "oracle": 87.26
+   },
+   "gain_over_likelihood": {
+    "random": -3.46,
+    "likelihood": 0.0,
+    "valid_first": 1.64,
+    "residual": 4.65,
+    "strain": -3.17,
+    "tanimoto": -12.9,
+    "oracle": 44.87
+   },
+   "physics_effect": 3.01,
+   "separation": {
+    "residual": {
+     "success": [
+      0.0037,
+      -0.0011,
+      17721
+     ],
+     "failure": [
+      0.0214,
+      0.0118,
+      22793
+     ]
+    },
+    "strain": {
+     "success": [
+      0.4313,
+      0.3945,
+      17721
+     ],
+     "failure": [
+      0.4956,
+      0.4453,
+      22793
+     ]
+    },
+    "tanimoto": {
+     "success": [
+      0.607,
+      0.6143,
+      17721
+     ],
+     "failure": [
+      0.625,
+      0.6389,
+      22793
+     ]
+    }
+   },
+   "per_task": {
+    "bbbp+drd2+plogp": {
+     "likelihood": 46.49,
+     "valid_first": 48.3,
+     "residual": 50.1,
+     "strain": 39.28,
+     "tanimoto": 31.66,
+     "oracle": 92.79
+    },
+    "bbbp+drd2+plogp+qed": {
+     "likelihood": 24.45,
+     "valid_first": 25.05,
+     "residual": 25.85,
+     "strain": 21.84,
+     "tanimoto": 15.63,
+     "oracle": 72.14
+    },
+    "bbbp+drd2+qed": {
+     "likelihood": 43.6,
+     "valid_first": 43.8,
+     "residual": 49.2,
+     "strain": 26.8,
+     "tanimoto": 21.4,
+     "oracle": 93.4
+    },
+    "bbbp+plogp+qed": {
+     "likelihood": 68.74,
+     "valid_first": 72.34,
+     "residual": 74.75,
+     "strain": 80.36,
+     "tanimoto": 56.71,
+     "oracle": 97.8
+    },
+    "drd2+plogp+qed": {
+     "likelihood": 28.66,
+     "valid_first": 30.66,
+     "residual": 35.27,
+     "strain": 27.86,
+     "tanimoto": 22.04,
+     "oracle": 80.16
+    }
+   },
+   "n_successful_candidates": 17721,
+   "n_failed_candidates": 22793
+  }
+ }
+}

@@ -1,0 +1,41 @@
+{
+ "n_molecules": 1929,
+ "n_seeds": 20,
+ "cuts": {
+  "95": 0.10391384633632125,
+  "99": 0.17747189029994595,
+  "99.9": 0.3058420001364208
+ },
+ "residual_drop_eV_per_atom": {
+  "mean": 0.0077179063599801334,
+  "median": 0.005694953762755105,
+  "p90": 0.014684244791666665,
+  "max": 0.4800872802734375
+ },
+ "reference_spread": {
+  "p99.9_minus_median": 0.31278812909367393
+ },
+ "verdict_flips": {
+  "p95": {
+   "flagged_single": 142,
+   "flagged_best": 117,
+   "flips_to_plausible": 25,
+   "flip_rate_pct": 1.296,
+   "flip_rate_among_flagged_pct": 17.61
+  },
+  "p99": {
+   "flagged_single": 41,
+   "flagged_best": 35,
+   "flips_to_plausible": 6,
+   "flip_rate_pct": 0.311,
+   "flip_rate_among_flagged_pct": 14.63
+  },
+  "p99.9": {
+   "flagged_single": 8,
+   "flagged_best": 7,
+   "flips_to_plausible": 1,
+   "flip_rate_pct": 0.052,
+   "flip_rate_among_flagged_pct": 12.5
+  }
+ }
+}

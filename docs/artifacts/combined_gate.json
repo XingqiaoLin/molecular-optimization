@@ -1,0 +1,147 @@
+{
+ "setting": "seen",
+ "n_instances": 2496,
+ "decimals": 2,
+ "tanimoto_floors": [
+  0.4,
+  0.3,
+  0.5,
+  0.6
+ ],
+ "percentile": 99.0,
+ "residual_cut": 0.17747189029994595,
+ "results": {
+  "real": {
+   "SR": {
+    "published": 88.18,
+    "magnitude": 78.77,
+    "similarity": 86.9,
+    "plausibility": 86.54,
+    "ALL": 75.8
+   },
+   "SR_by_k": {
+    "20": {
+     "published": 88.18,
+     "magnitude": 78.77,
+     "similarity": 86.9,
+     "plausibility": 86.54,
+     "ALL": 75.8
+    },
+    "1": {
+     "published": 44.03,
+     "magnitude": 35.38,
+     "similarity": 43.39,
+     "plausibility": 41.63,
+     "ALL": 32.85
+    }
+   },
+   "delta_vs_published": {
+    "published": 0.0,
+    "magnitude": -9.41,
+    "similarity": -1.28,
+    "plausibility": -1.64,
+    "ALL": -12.38
+   },
+   "SR_by_tanimoto_floor": {
+    "0.4": 86.9,
+    "0.3": 87.74,
+    "0.5": 84.29,
+    "0.6": 75.68
+   },
+   "tanimoto_winning_candidates": {
+    "mean": 0.622,
+    "median": 0.6286,
+    "frac_below_floor": 0.0315
+   },
+   "n_winning_candidates": 20038
+  },
+  "aimnet2": {
+   "SR": {
+    "published": 87.62,
+    "magnitude": 78.65,
+    "similarity": 86.54,
+    "plausibility": 86.38,
+    "ALL": 75.88
+   },
+   "SR_by_k": {
+    "20": {
+     "published": 87.62,
+     "magnitude": 78.65,
+     "similarity": 86.54,
+     "plausibility": 86.38,
+     "ALL": 75.88
+    },
+    "1": {
+     "published": 45.71,
+     "magnitude": 37.06,
+     "similarity": 44.95,
+     "plausibility": 42.31,
+     "ALL": 33.89
+    }
+   },
+   "delta_vs_published": {
+    "published": 0.0,
+    "magnitude": -8.97,
+    "similarity": -1.08,
+    "plausibility": -1.24,
+    "ALL": -11.74
+   },
+   "SR_by_tanimoto_floor": {
+    "0.4": 86.54,
+    "0.3": 87.3,
+    "0.5": 83.61,
+    "0.6": 75.76
+   },
+   "tanimoto_winning_candidates": {
+    "mean": 0.6184,
+    "median": 0.6235,
+    "frac_below_floor": 0.0329
+   },
+   "n_winning_candidates": 20688
+  },
+  "noimage": {
+   "SR": {
+    "published": 87.26,
+    "magnitude": 78.0,
+    "similarity": 86.06,
+    "plausibility": 85.82,
+    "ALL": 74.88
+   },
+   "SR_by_k": {
+    "20": {
+     "published": 87.26,
+     "magnitude": 78.0,
+     "similarity": 86.06,
+     "plausibility": 85.82,
+     "ALL": 74.88
+    },
+    "1": {
+     "published": 42.39,
+     "magnitude": 34.25,
+     "similarity": 40.87,
+     "plausibility": 39.66,
+     "ALL": 30.81
+    }
+   },
+   "delta_vs_published": {
+    "published": 0.0,
+    "magnitude": -9.26,
+    "similarity": -1.2,
+    "plausibility": -1.44,
+    "ALL": -12.38
+   },
+   "SR_by_tanimoto_floor": {
+    "0.4": 86.06,
+    "0.3": 86.94,
+    "0.5": 83.05,
+    "0.6": 73.96
+   },
+   "tanimoto_winning_candidates": {
+    "mean": 0.6108,
+    "median": 0.6182,
+    "frac_below_floor": 0.0466
+   },
+   "n_winning_candidates": 19435
+  }
+ }
+}

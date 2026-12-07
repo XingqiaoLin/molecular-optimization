@@ -71,7 +71,8 @@ def main() -> None:
                   "mean": float(drop.mean()), "median": float(np.median(drop)),
                   "p90": float(np.percentile(drop, 90)), "max": float(drop.max())},
               "reference_spread": {
-                  "p99_minus_median": float(cuts[max(cuts)] - np.median(ref_arr))},
+                  # cuts[max(cuts)] is the LOOSEST cut requested, not necessarily p99
+                  f"p{max(cuts)}_minus_median": float(cuts[max(cuts)] - np.median(ref_arr))},
               "verdict_flips": {}}
 
     print(f"\nConformer-ensemble sensitivity: {len(common)} molecules x {len(per_seed)} ETKDG seeds")
