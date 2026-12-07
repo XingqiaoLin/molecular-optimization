@@ -36,20 +36,38 @@ def embed_one(args: tuple[str, int, int]) -> tuple | None:
     params.useSmallRingTorsions = True
     params.maxIterations = 200
     status = "ok"
-    if AllChem.EmbedMolecule(mol, params) != 0:
+    charge = Chem.GetFormalCharge(mol)
+
+    def try_embed() -> int:
+        """-1 on an RDKit C++ Invariant Violation, which EmbedMolecule can raise on
+        pathological geometry (e.g. 'bad direction in linearSearch' out of BFGSOpt.h).
+        Uncaught it escapes the worker, kills the pool and segfaults on teardown; a
+        molecule RDKit cannot even embed is exactly what the caller wants flagged."""
+        try:
+            return AllChem.EmbedMolecule(mol, params)
+        except Exception:
+            return -1
+
+    rc = try_embed()
+    if rc != 0:
         # fall back to unconstrained random coordinates
         params.useRandomCoords = True
-        if AllChem.EmbedMolecule(mol, params) != 0:
+        rc2 = try_embed()
+        if rc2 != 0:
             # keep the real formal charge even with no geometry, so the column stays truthful
-            return (smiles, None, None, Chem.GetFormalCharge(mol), "embed_fail")
+            return (smiles, None, None, charge,
+                    "embed_error" if (rc == -1 and rc2 == -1) else "embed_fail")
     try:
         if AllChem.MMFFOptimizeMolecule(mol, maxIters=max_iters) != 0:
             status = "mmff_fail"
     except Exception:
         status = "mmff_fail"
+    try:
+        coords = mol.GetConformer().GetPositions().astype(np.float32)
+    except Exception:
+        return (smiles, None, None, charge, "embed_error")
     numbers = np.array([a.GetAtomicNum() for a in mol.GetAtoms()], dtype=np.int32)
-    coords = mol.GetConformer().GetPositions().astype(np.float32)
-    return (smiles, numbers, coords, Chem.GetFormalCharge(mol), status)
+    return (smiles, numbers, coords, charge, status)
 
 
 def main() -> None:
