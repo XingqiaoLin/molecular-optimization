@@ -979,9 +979,53 @@ number in this study. If a chemistry prior could close part of it, we would have
 worth reporting. `scripts/eval_protocol/rerank.py` tests exactly that: replace beam rank with a
 descriptor-based choice over the same 20 candidates, changing **nothing** about generation.
 
+**What was actually run.** No generation, no training, and no new AIMNet2 inference. The 20 beams
+per instance were generated back in §4.1 and their AIMNet2 features were computed in 4c part 1/2;
+this experiment is a **pure re-selection pass over artifacts that already existed on disk**. For
+each of the 2,496 instances it walks the 20 stored predictions, parses each to a canonical SMILES,
+looks up that molecule's cached descriptors, applies each ranking rule to choose exactly one
+candidate, and asks the cached oracle table whether that one candidate succeeded. Seven rankers ×
+3 arms over the same fixed candidate pool, so every column below is the *same generations* scored
+under a *different choice rule*.
+
+| ranker | rule — pick the candidate with... |
+| --- | --- |
+| `random` | *(not a pick)* the mean success rate over all 20 beams — the floor |
+| `likelihood` | the best beam rank, i.e. the model's own first choice — reproduces SR@1 |
+| `valid_first` | the best beam rank **among** those that parse and embed in 3D — hygiene, not physics |
+| `residual` | the lowest element-normalized AIMNet2 energy residual (§4.8), beam rank breaking ties |
+| `strain` | the lowest strain energy, E(initial) − E(relaxed) |
+| `tanimoto` | the highest Morgan/Tanimoto similarity to the source molecule |
+| `oracle` | *(not a pick)* success if **any** of the 20 worked — reproduces SR@20, the ceiling |
+
 Rankers are constrained to be **oracle-free** — no RDKit QED (a target property in 4/5 IND tasks)
-and no SA score (it sits inside plogP). `random` is the floor, `likelihood` (beam rank) is the
-incumbent, `oracle` is the §4.1 ceiling.
+and no SA score (it sits inside plogP). The headline comparison is `residual` − `valid_first`, not
+`residual` − `likelihood`: the physics rankers inherit validity filtering for free, and charging
+that to physics would overstate it.
+
+**Why it took one minute, not the ~25 I estimated.** The estimate was wrong — it priced in
+conformer generation and AIMNet2 evaluation, which had already been paid in 4c parts 1 and 2
+(~37.8k molecules, several GPU-hours). What remains is 49,920 dictionary lookups plus one RDKit
+parse and one cached fingerprint per beam. Nothing in this script touches a GPU or builds a
+conformer. The speed is not a sign the run was truncated: it processed all 2,496 × 20 beam slots,
+and the `likelihood`/`oracle` columns reproduce the independently-computed SR@1 and SR@20 to the
+decimal, which is only possible if every instance was scored.
+
+**Coverage, and proof the null is not degenerate.** A reranker that cannot distinguish its
+candidates would return the incumbent's score and look like a null for a trivial reason, so:
+
+| check | value |
+| --- | ---: |
+| beam slots scored (2,496 × 20) | 49,920 |
+| parsed to a valid SMILES | 46,425 (93.0%) |
+| had a usable cached 3D descriptor | 41,410 (83.0%) |
+| mean *distinct* molecules among an instance's 20 beams | 18.33 |
+| instances with no scorable candidate at all | 54 (2.2%) |
+| **`residual` chose a different molecule than `valid_first`** | **2,278 / 2,496 (91.3%)** |
+
+The last row is the important one. The physics ranker actively overrides the model's choice in
+nine instances out of ten and still lands on the same success rate. This is a genuine null — the
+descriptor moves the selection a great deal and moves the outcome not at all.
 
 **Result** (n = 2,496, IND/`seen`, all 20 beams scored).
 
