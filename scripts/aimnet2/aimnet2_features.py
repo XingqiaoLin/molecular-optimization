@@ -30,6 +30,13 @@ silent.
 """
 from __future__ import annotations
 
+# AIMNet2 wb97m-d3 is trained on a restricted element set; anything outside it yields undefined
+# output and the calculator raises ValueError. Source molecules were pre-filtered upstream
+# (sources_supported.txt), but model-GENERATED candidates carry no such guarantee -- they
+# contain organotin, Ca-for-C substitutions and the like. Skip them and record what was
+# dropped: an unsupported element is itself a plausibility verdict, not a missing datum.
+IMPLEMENTED_Z = frozenset({1, 5, 6, 7, 8, 9, 14, 15, 16, 17, 33, 34, 35, 53})
+
 import argparse
 import json
 from pathlib import Path
@@ -415,6 +422,7 @@ def main() -> None:
     nonlocal_warn = [None]   # one-shot warning if the atomic-energy layout is unexpected
     energy_checked = [False]  # verify sum(atomic) == total once, then stop paying for it
     nonfinite = [0]           # molecules whose relaxed geometry came back non-finite
+    unsupported: list[dict] = []  # molecules skipped for out-of-set elements
 
     t_start = time.monotonic()
     n_done = 0
@@ -433,7 +441,17 @@ def main() -> None:
             numbers_all, coords_all, charge_all = z["numbers"], z["coords"], z["charge"]
             status = z["status"]
 
-        keep = [i for i in range(len(smiles)) if natoms[i] > 0 and status[i] != "embed_fail"]
+        keep = []
+        for i in range(len(smiles)):
+            if natoms[i] <= 0 or status[i] == "embed_fail":
+                continue
+            lo_, hi_ = int(offset[i]), int(offset[i + 1])
+            extra = sorted(set(int(x) for x in numbers_all[lo_:hi_]) - IMPLEMENTED_Z)
+            if extra:
+                unsupported.append({"smiles": str(smiles[i]), "elements": extra,
+                                    "shard": path.name})
+                continue
+            keep.append(i)
         keep.sort(key=lambda i: natoms[i])  # bucket by size to limit padding
 
         out_charges: dict[int, np.ndarray] = {}
@@ -626,6 +644,18 @@ def main() -> None:
         print(f"[aimnet2] WARNING: {nonfinite[0]} molecule(s) relaxed to a non-finite geometry "
               f"and are marked relax_converged=False -- investigate before using them",
               flush=True)
+    if unsupported:
+        up = args.out_dir / "unsupported_elements.json"
+        prev = json.loads(up.read_text()) if up.exists() else []
+        seen = {r["smiles"] for r in prev}
+        prev += [r for r in unsupported if r["smiles"] not in seen]
+        up.write_text(json.dumps(prev, indent=1))
+        zc: dict[int, int] = {}
+        for r in unsupported:
+            for e in r["elements"]:
+                zc[e] = zc.get(e, 0) + 1
+        print(f"[aimnet2] skipped {len(unsupported)} molecules with out-of-set elements "
+              f"{dict(sorted(zc.items()))} -> {up}", flush=True)
     print(f"[aimnet2] DONE {n_done} molecules in {(time.monotonic()-t_start)/60:.1f} min", flush=True)
 
 

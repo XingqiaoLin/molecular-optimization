@@ -129,6 +129,19 @@ def main() -> None:
 
     # ---------- candidates ----------
     cand = load_feats(list(args.cand_feat_dir))
+    # Molecules aimnet2_features.py refused: they contain elements outside AIMNet2's trained
+    # set. They have no features, but "cannot be described by the potential" is a verdict of
+    # implausible, not an absence of evidence -- without this they would fall through as
+    # no_features and silently pass the filter.
+    unsupported: dict[str, list[int]] = {}
+    for d in args.cand_feat_dir:
+        up = d / "unsupported_elements.json"
+        if up.exists():
+            for r in json.loads(up.read_text()):
+                unsupported[r["smiles"]] = r["elements"]
+    if unsupported:
+        print(f"[plausibility] {len(unsupported)} candidates carry out-of-set elements "
+              f"and are flagged unsupported_element")
     cand.update({k: v for k, v in ref.items() if k not in cand})   # reuse source features
     cand_res = residuals(cand, means)
     print(f"[cand] features for {len(cand)} molecules, residual computable for {len(cand_res)}")
@@ -153,11 +166,16 @@ def main() -> None:
 
     def verdict(smi, cut):
         """None = no features (not judged); else dict of flags."""
+        if smi in unsupported:
+            return {"embed": False, "unconverged": False, "clash": False,
+                    "high_residual": False, "no_residual": True,
+                    "unsupported_element": True}
         r = cand.get(smi)
         if r is None:
             return None
         res = cand_res.get(smi)
-        return {"embed": r["status"] != "ok",
+        return {"unsupported_element": False,
+                "embed": r["status"] != "ok",
                 "unconverged": not r["converged"],
                 "clash": r["clash"],
                 "high_residual": (res is not None and res > cut),
@@ -208,14 +226,16 @@ def main() -> None:
                         continue
                     v = verdict(smi, cut)
                     bad = v is not None and (v["embed"] or v["unconverged"] or v["clash"]
-                                             or v["high_residual"])
+                                             or v["high_residual"]
+                                             or v["unsupported_element"])
                     if not bad:
                         ok_any = True
                 kept_solved[i] = ok_any
                 if base_solved[i] and not ok_any:
                     lost_ids.append(i)
             # per-flag incidence over all winning candidates
-            counts = {k: 0 for k in ["embed", "unconverged", "clash", "high_residual", "no_features"]}
+            counts = {k: 0 for k in ["embed", "unconverged", "clash", "high_residual",
+                                     "unsupported_element", "no_features"]}
             nwin = 0
             for i in ids:
                 for smi, ok in per_id[i]:
@@ -226,7 +246,8 @@ def main() -> None:
                     if v is None:
                         counts["no_features"] += 1
                         continue
-                    for k in ["embed", "unconverged", "clash", "high_residual"]:
+                    for k in ["embed", "unconverged", "clash", "high_residual",
+                              "unsupported_element"]:
                         counts[k] += int(v[k])
             sr_f = 100 * sum(kept_solved.values()) / len(ids)
             flagged = {"SR_filtered": round(sr_f, 2),
@@ -254,6 +275,7 @@ def main() -> None:
                   f"{f['delta']:>+8.2f}{f['instances_lost']:>7}   "
                   f"resid {fp['high_residual']:.1f} | embed {fp['embed']:.1f} | "
                   f"unconv {fp['unconverged']:.1f} | clash {fp['clash']:.1f} | "
+                  f"unsupp {fp['unsupported_element']:.1f} | "
                   f"nofeat {fp['no_features']:.1f}")
         print(f"{'':8s}candidate feature coverage: {rm['candidate_coverage']:.1f}%")
 

@@ -33,6 +33,12 @@ zero.** Removing the depiction at inference only (§4.1) agrees, at 1.1 points, 
 selection. Under single-candidate selection the baseline scores **44.0%**, not 88.2% (§4.6). The
 modality conclusion is unchanged at both budgets; only the scale differs.
 
+**Strengthened (2026-12-07).** Widening the beam to 80 closes the gap entirely: the two arms
+converge to the same ~93.1% ceiling and the image's lead decays +0.72 → +0.69 → +0.44 → −0.08
+(§4.7). The null is no longer only statistical — the text-only arm does not merely score alike, it
+*reaches the same molecules*. The image buys a head start of under a point, within the protocol's
+own ±0.6-point jitter.
+
 **Extended answer (2026-11-29).** The same holds for a modality the SMILES genuinely lacks:
 feeding AIMNet2 partial charges per heavy atom changes nothing (87.62% vs 88.18%, p = 0.37, §4.3).
 Across all three arms the SMILES string is sufficient, and the +11.3-point gain over GeLLM3O comes
@@ -750,6 +756,97 @@ not of the chemistry.
 
 **Artifacts.** `docs/artifacts/sr_ladder.json`, `docs/artifacts/cluster_bootstrap.json`.
 
+### 4.7 Beam sweep and iterative refinement (Phase D, partner, 2026-12-07)
+
+Two runs by the partner, code on `main` under `scripts/iter_beam/`: the published protocol swept
+to wider beams, and greedy iterative optimization where each step re-feeds the previous output
+(re-rendering a fresh PNG for the image arm). Same 2,496 IND/`seen` instances throughout.
+
+#### Widening the beam closes the modality gap to zero
+
+| beam | no image | image | gap |
+| ---: | ---: | ---: | ---: |
+| 20 | 87.14 | 87.86 | **+0.72** |
+| 40 | 91.02 | 91.71 | **+0.69** |
+| 60 | 92.55 | 92.99 | **+0.44** |
+| 80 | 93.15 | 93.07 | **−0.08** |
+
+Both arms converge to ~93.1 and the image's lead decays to nothing, then reverses. **This is the
+strongest modality evidence we have.** If the depiction carried information absent from the SMILES,
+the image arm would reach molecules the text arm cannot and the gap would hold or widen as the pool
+grows. Instead the text arm catches up completely — the image was buying a small head start, not
+extra reach. The beam-20 gap also reproduces §4.6's bootstrap on an independent run (+0.72 here,
++0.92 there, p = 0.22).
+
+#### The sweep supplies its own noise floor
+
+SR@k is **not nested** here: a beam-80 search is a different search, not beam-20 plus 60 more
+candidates, so SR may fall as k rises — and it does. Within the image arm, BDP drops 97.39 → 96.79
+and BDQ drops 95.00 → 94.40 from beam 60 to 80, with nothing changed but beam width. **A per-task
+effect below ~0.6 points is indistinguishable from protocol jitter**, which is the scale of the
+whole modality gap.
+
+Per-task gaps are inconsistent in sign at every width, and scatter wider as they average to zero:
+
+| beam | BDP | BDQ | BPQ | DPQ | BDPQ | mean |
+| ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 20 | +1.40 | +1.00 | +0.60 | +3.00 | −2.40 | +0.72 |
+| 80 | +0.40 | −3.40 | −0.20 | +0.20 | +2.61 | −0.08 |
+
+BDPQ swings from −2.40 to +2.61 — a five-point reversal on one task, same two models.
+
+#### The headline grows with the budget and does not converge
+
+87 → 91 → 93 as the beam widens. SR@80 means an oracle screened 80 molecules per target. The
+model's own top pick stays near 44% (§4.6) regardless of beam width. **Quadrupling the beam buys
++5.3 points of reported success and zero points of deployable capability.** Same argument as §4.6,
+now demonstrated rather than inferred.
+
+#### Iterative refinement loses to beam search at matched oracle budget
+
+`SR(t)` in the iterative run is **cumulative** (`micro_SR_cum`): solved if *any* of steps 1..t
+worked, with an oracle revealing which. That is §4.6's hindsight structure again, accumulated over
+sequential steps. Lining the two protocols up at equal numbers of oracle-scored candidates:
+
+| candidates | beam, image | beam, no image | iterative, image | iterative, no image |
+| ---: | ---: | ---: | ---: | ---: |
+| 1 | 44.03 | 42.39 | 44.15 | 41.03 |
+| 2 | 57.69 | 55.77 | 52.80 | 49.28 |
+| 3 | 65.54 | 63.70 | 58.65 | 54.41 |
+| 4 | **70.35** | 68.31 | **58.85** | 57.25 |
+
+At one candidate the protocols agree (greedy ≈ beam top-1). After that beam search pulls away:
+**70.35 vs 58.85 at four candidates — 11.5 points — and iterating costs four sequential forward
+passes against beam's one.** The match is on *oracle evaluations*, not generation compute (SR@4
+takes the top 4 of a beam-20 decode); oracle calls are the quantity that stands in for assays, so
+that is the meaningful axis. **Conclusion: refinement is a worse use of a candidate budget than
+breadth.** Phase D does not change the Phase B/C conclusions and should not headline the poster.
+
+#### One anomaly, not yet explained
+
+Cumulative increments decay smoothly for the no-image arm (+8.25, +5.13, +2.84) but cliff for the
+image arm (+8.65, +5.85, **+0.20**). A cumulative curve should not do that. The likely cause is
+mechanical rather than chemical: `infer_iterative_greedy.py` stops chains on invalid output
+(`terminated_after_invalid`) and carries fixed points forward (`fixed_point_carry`), and a stopped
+chain can never add a new success. The image arm re-renders its own output as a PNG at every step,
+which the no-image arm has no analogue of — a plausible route to earlier fixed points. Until the
+step-4 `status_counts` / `copy_prev_pct` / `cycle_pct` are checked, **the +1.60 gap at t = 4 should
+not be read as convergence.**
+
+#### Asked of the partner
+
+- Step-wise SR (`micro_SR_step`) alongside cumulative — if it is flat while cumulative climbs,
+  iteration generates lottery tickets rather than better molecules.
+- Chain-status counts at each step, both arms (resolves the anomaly above).
+- Paired-test output; `analyze_iter_beam.py:138` already implements the cluster bootstrap.
+- Which oracle cache was used. Their no-image t = 1 of 41.03 vs our 42.39 is a larger discrepancy
+  than greedy-vs-beam-top-1 should produce.
+
+**Bottom line.** The beam sweep converts §4.5's statistical null into a mechanistic one: the two
+arms do not merely score alike, they converge to the same ceiling. The image buys a head start of
+under a point, inside the protocol's own noise. **A second training seed remains the only thing
+that would let us put a number on that head start rather than bounding it.**
+
 ---
 
 ## 5. Risk register
@@ -918,13 +1015,22 @@ actually feed the model.
 > AIMNet2 regeneration, as planned. Remaining GPU work shares the box with other users again, so
 > default to GPUs 0,1 during working hours.
 
-### Phase D — Iterative optimization (Days 8–10, if time)
+### ✅ Phase D — Iterative optimization (DONE 2026-12-07, owned by partner) → §4.7
 
-Feed outputs back as inputs for 2–4 rounds. Dey et al. name this as an explicit limitation
-(*"Our evaluations are limited to single-step optimization"*), so it's well-positioned.
-**Must be compute-matched** — 2 steps × beam-20 is a 400-candidate budget against their 20.
-Compare against 1-step × beam-40, or report candidate budgets. The interesting result is whether
-similarity *to the original* survives the extra steps.
+Ran as greedy 1–4 steps plus a beam sweep to 80, both arms. The compute-matching caveat below was
+the right worry and is now handled: §4.7 compares at equal **oracle-scored candidates**, and
+iterative refinement loses to beam search by 11.5 points at a budget of four. Phase D therefore
+does not change the Phase B/C conclusions.
+
+Still outstanding from this phase (asked of the partner, §4.7): step-wise SR, chain-status counts,
+paired-test output, and which oracle cache was used. The similarity-to-original question below is
+answered in the run's `tanimoto_vs_s0_*` fields but has not been read out yet.
+
+> Original plan: feed outputs back as inputs for 2–4 rounds. Dey et al. name this as an explicit
+> limitation (*"Our evaluations are limited to single-step optimization"*), so it's
+> well-positioned. **Must be compute-matched** — 2 steps × beam-20 is a 400-candidate budget
+> against their 20. Compare against 1-step × beam-40, or report candidate budgets. The interesting
+> result is whether similarity *to the original* survives the extra steps.
 
 
 ### Phase E — Poster (Days 10–13)
