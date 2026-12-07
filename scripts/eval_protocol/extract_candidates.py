@@ -24,8 +24,8 @@ def main() -> None:
     ap.add_argument("--out", type=Path, required=True, help="SMILES file, one per line")
     ap.add_argument("--manifest", type=Path, default=None,
                     help="JSON side-car: counts and the arms covered. Default: <out>.manifest.json")
-    ap.add_argument("--ref-feat-dir", type=Path,
-                    default=Path("/data/jarret/molecular_optimization/aimnet2_feats_fixed"),
+    ap.add_argument("--ref-feat-dir", type=Path, nargs="+",
+                    default=[Path("/data/jarret/molecular_optimization/aimnet2_feats_fixed")],
                     help="Source features; candidates already here are skipped")
     ap.add_argument("--no-skip-known", action="store_true",
                     help="Emit every candidate even if the source store already has it")
@@ -44,10 +44,12 @@ def main() -> None:
 
     known: set[str] = set()
     if not args.no_skip_known:
-        for shard in sorted(args.ref_feat_dir.glob("feat_*.npz")):
-            z = np.load(shard, allow_pickle=True)
-            known.update(str(s) for s in z["smiles"])
-        print(f"[ref] {len(known)} molecules already have features in {args.ref_feat_dir}")
+        for d in args.ref_feat_dir:
+            for shard in sorted(d.glob("feat_*.npz")):
+                z = np.load(shard, allow_pickle=True)
+                known.update(str(s) for s in z["smiles"])
+        print(f"[ref] {len(known)} molecules already have features in "
+              + ", ".join(str(d) for d in args.ref_feat_dir))
 
     seen: set[str] = set()
     n_rows = unparse = 0
