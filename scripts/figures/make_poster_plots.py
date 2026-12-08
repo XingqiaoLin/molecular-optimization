@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Four poster panels, each saved as its own PNG in docs/figures/.
+"""Five poster panels, each saved as its own PNG in docs/figures/.
 
 Numbers are read from docs/artifacts/*.json wherever an artifact exists, so the
 figures cannot silently drift from the analysis. The only hard-coded block is the
@@ -41,25 +41,25 @@ plt.rcParams.update({
 def titled(ax, title, subtitle):
     """Title above a muted subtitle; pad scales with the subtitle's line count."""
     nlines = subtitle.count("\n") + 1
-    ax.set_title(title, loc="left", pad=26 + 22 * nlines, fontweight="bold")
+    ax.set_title(title, loc="left", pad=26 + 22 * nlines, fontweight="bold", fontsize=24)
     ax.annotate(subtitle, xy=(0, 1.0), xycoords="axes fraction",
                 xytext=(0, 10), textcoords="offset points",
-                fontsize=13.5, color=MUTED, va="bottom", ha="left")
+                fontsize=15, color=MUTED, va="bottom", ha="left")
 
 
 # ----------------------------------------------------------------- panel 1
 def panel_modality():
     """Forest plot: paired differences with 95% CI. Zero line = no difference."""
     cb = json.loads((ART / "cluster_bootstrap.json").read_text())
-    want = [("real", "noimage", "image + SMILES  vs  SMILES only"),
-            ("aimnet2", "noimage", "+ AIMNet2 charges  vs  SMILES only"),
-            ("real", "aimnet2", "image + SMILES  vs  + AIMNet2 charges")]
+    want = [("real", "noimage", "img + SMILES  vs  SMILES only"),
+            ("aimnet2", "noimage", "+ charges  vs  SMILES only"),
+            ("real", "aimnet2", "img + SMILES  vs  + charges")]
     by = {(r["k"], r["a"], r["b"]): r for r in cb["results"]}
 
     fig, ax = plt.subplots(figsize=(11, 6.2))
     offs = {20: 0.17, 1: -0.17}
     style = {20: (BLUE, "o", "best of 20 candidates"),
-             1: (ORANGE, "s", "the model's own top pick")}
+             1: (ORANGE, "s", "best of 1")}
     for k in (20, 1):
         colour, marker, label = style[k]
         for i, (a, b, _) in enumerate(want):
@@ -76,11 +76,11 @@ def panel_modality():
                         ha="center", fontsize=13, color=INK, fontweight="bold")
             star = "  p = %.3f" % r["p_bootstrap"]
             ax.annotate(star, (hi, y), xytext=(10, -5), textcoords="offset points",
-                        fontsize=12.5, color=MUTED)
+                        fontsize=13, color=MUTED)
 
     ax.axvline(0, color=INK, lw=2, ls=(0, (5, 4)), zorder=1)
-    ax.annotate("no difference", xy=(0, -0.45), xytext=(9, 0),
-                textcoords="offset points", fontsize=13, color=INK, style="italic")
+    # ax.annotate("no difference", xy=(0, -0.45), xytext=(9, 0),
+    #             textcoords="offset points", fontsize=13, color=INK, style="italic")
     ax.set_yticks(range(len(want)))
     ax.set_yticklabels([w[2] for w in reversed(want)], fontsize=14.5, color=INK)
     ax.set_xlabel("difference in success rate (percentage points)")
@@ -89,9 +89,8 @@ def panel_modality():
     ax.xaxis.grid(True, color=GRID, lw=1)
     ax.set_axisbelow(True)
     ax.legend(loc="upper left", frameon=False, handletextpad=0.4)
-    titled(ax, "Does the molecular image help?",
-           "paired differences in success rate, 95% CI from a cluster bootstrap over 1,937 molecules\n"
-           "an interval crossing the dashed line means no detectable difference")
+    titled(ax, "Do images or AIMNet2 partial charges help?",
+           "95% CI from a cluster bootstrap over 1,937 molecules")
     fig.savefig(OUT / "result_modality.png")
     plt.close(fig)
 
@@ -115,23 +114,22 @@ def panel_beam():
                     fontweight="bold", color=INK)
     # Direct labels go at the LEFT end: the two arms converge on the right, so
     # labels there would sit on top of each other. (Relief rule for orange.)
-    ax.annotate("image + SMILES", (beams[0], image[0]), xytext=(-14, 2),
-                textcoords="offset points", fontsize=14.5, color=BLUE,
-                fontweight="bold", va="center", ha="right")
-    ax.annotate("SMILES only", (beams[0], noimg[0]), xytext=(-14, -2),
-                textcoords="offset points", fontsize=14.5, color=ORANGE,
-                fontweight="bold", va="center", ha="right")
+    # ax.annotate("image + SMILES", (beams[0], image[0]), xytext=(-14, 2),
+    #             textcoords="offset points", fontsize=14.5, color=BLUE,
+    #             fontweight="bold", va="center", ha="right")
+    # ax.annotate("SMILES only", (beams[0], noimg[0]), xytext=(-14, -2),
+    #             textcoords="offset points", fontsize=14.5, color=ORANGE,
+    #             fontweight="bold", va="center", ha="right")
     ax.set_xticks(beams)
     ax.set_xlabel("candidates generated per molecule (beam width)")
     ax.set_ylabel("success rate (%)")
-    ax.set_xlim(-14, 90)
+    ax.set_xlim(15, 85)
     ax.set_ylim(85.6, 94.9)
     ax.yaxis.grid(True, color=GRID, lw=1)
     ax.set_axisbelow(True)
     ax.legend(loc="lower right", frameon=False)
-    titled(ax, "Search harder and the advantage disappears",
-           "numbers above each pair are the gap between the two arms\n"
-           "both arms converge on the same ceiling \u2014 the image bought a head start, not extra reach")
+    titled(ax, "Generating more candidates closes the gap",
+           "")
     fig.savefig(OUT / "result_beam_sweep.png")
     plt.close(fig)
 
@@ -142,12 +140,12 @@ def panel_gates():
     g = json.loads((ART / "combined_gate.json").read_text())["results"]["real"]
     k20, k1 = g["SR_by_k"]["20"], g["SR_by_k"]["1"]
     bars = [
-        ("Published\nmetric", k20["published"], False),
+        ("Published\nmetric \n(best of 20)", k20["published"], False),
         ("improvement\nvisible at\n2 decimals", k20["magnitude"], False),
         ("stays similar\nto the\nstarting mol.", k20["similarity"], False),
         ("physically\nplausible\nin 3D", k20["plausibility"], False),
         ("all three\ntogether", k20["ALL"], True),
-        ("all three,\nand no\noracle", k1["ALL"], True),
+        ("all three,\nbest of 1", k1["ALL"], True),
     ]
     fig, ax = plt.subplots(figsize=(12.5, 6.6))
     xs = range(len(bars))
@@ -162,14 +160,13 @@ def panel_gates():
     ax.annotate("all at once", xy=(4.5, 97), ha="center", fontsize=14,
                 color=MUTED, style="italic")
     ax.set_xticks(list(xs))
-    ax.set_xticklabels([b[0] for b in bars], fontsize=14, color=INK)
+    ax.set_xticklabels([b[0] for b in bars], fontsize=15, color=INK)
     ax.set_ylabel("success rate (%)")
     ax.set_ylim(0, 104)
     ax.yaxis.grid(True, color=GRID, lw=1)
     ax.set_axisbelow(True)
-    titled(ax, "What the headline number survives",
-           "every gate here would apply equally to the published baseline — "
-           "this is about the benchmark, not one model")
+    titled(ax, "Stricter evaluation metrics",
+           "")
     fig.savefig(OUT / "result_honest_number.png")
     plt.close(fig)
 
@@ -217,7 +214,57 @@ def panel_tasks():
     plt.close(fig)
 
 
+# ----------------------------------------------------------------- panel 5
+def panel_iterative():
+    """Beam search vs greedy iterative refinement at matched oracle budget."""
+    # PROJECT_PLAN.md section 4.7 -- partner's run, same 2,496 instances.
+    # Matched on ORACLE-SCORED CANDIDATES, not generation compute: SR@k for beam
+    # takes the top k of one beam-20 decode, while iterative spends k sequential
+    # forward passes. Oracle calls stand in for assays, so that is the fair axis.
+    n = [1, 2, 3, 4]
+    series = [
+        ("beam, image + SMILES",      [44.03, 57.69, 65.54, 70.35], BLUE,   "-",      "o"),
+        ("beam, SMILES only",         [42.39, 55.77, 63.70, 68.31], BLUE,   (0,(5,3)),"o"),
+        ("iterative, image + SMILES", [44.15, 52.80, 58.65, 58.85], ORANGE, "-",      "s"),
+        ("iterative, SMILES only",    [41.03, 49.28, 54.41, 57.25], ORANGE, (0,(5,3)),"s"),
+    ]
+
+    fig, ax = plt.subplots(figsize=(12, 6.8))
+    for label, ys, colour, ls, mk in series:
+        ax.plot(n, ys, color=colour, lw=3, ls=ls, marker=mk, ms=10,
+                mec="white", mew=2, zorder=3)
+        ax.annotate(label, (n[-1], ys[-1]), xytext=(12, 0),
+                    textcoords="offset points", va="center", fontsize=14,
+                    color=colour, fontweight="bold")
+
+    # the headline gap, at the matched budget of four
+    hi, lo = 70.35, 58.85
+    ax.annotate("", xy=(4, hi), xytext=(4, lo),
+                arrowprops=dict(arrowstyle="<->", color=INK, lw=2))
+    ax.annotate("11.5 points", xy=(4, (hi + lo) / 2), xytext=(-12, 0),
+                textcoords="offset points", ha="right", va="center",
+                fontsize=16, fontweight="bold", color=INK)
+
+    ax.annotate("the two protocols agree\nat a single candidate",
+                xy=(1, 43.1), xytext=(14, -34), textcoords="offset points",
+                fontsize=13.5, color=MUTED, style="italic",
+                arrowprops=dict(arrowstyle="->", color=MUTED, lw=1.5))
+
+    ax.set_xticks(n)
+    ax.set_xlabel("oracle-scored candidates per molecule")
+    ax.set_ylabel("success rate (%)")
+    ax.set_xlim(0.82, 5.5)
+    ax.set_ylim(37, 75)
+    ax.yaxis.grid(True, color=GRID, lw=1)
+    ax.set_axisbelow(True)
+    titled(ax, "Breadth beats refinement at equal oracle budget",
+           "re-feeding the model its own output is a worse use of a candidate budget than\n"
+           "generating more candidates at once \u2014 and costs four forward passes instead of one")
+    fig.savefig(OUT / "result_iterative.png")
+    plt.close(fig)
+
+
 if __name__ == "__main__":
-    panel_modality(); panel_beam(); panel_gates(); panel_tasks()
+    panel_modality(); panel_beam(); panel_gates(); panel_tasks(); panel_iterative()
     for p in sorted(OUT.glob("result_*.png")):
         print(f"wrote {p}  ({p.stat().st_size // 1024} KB)")
