@@ -52,34 +52,34 @@ SHORT = {"bbbp": "BBBP", "drd2": "DRD2", "plogp": "plogP", "qed": "QED"}
 # ----------------------------------------------------------------- the three
 EXAMPLES = [
     dict(
-        tag="A clean win", colour=BLUE, badge="counts — and should",
+        tag="Success", colour=BLUE,
         iid="optimize:test:042118", task="bbbp+drd2+plogp+qed",
         src="N=C(N)N1CCN2CCC[C@H]2C1",
         cand="Cc1ccc(C(=N)N2CCN3CCC[C@H]3C2)cc1",
         props=[("bbbp", 0.4561, 0.9221), ("drd2", 0.0329, 0.2840),
                ("plogp", -1.4789, 0.4507), ("qed", 0.3841, 0.6046)],
         flag=None,
-        note="All four objectives move substantially. The\nguanidine becomes an aryl amidine \u2014 a change a\nmedicinal chemist would recognise.",
+        note="The guanidine becomes an aryl amidine.\nAll four objectives move substantially.",
     ),
     dict(
-        tag="Counts, but shouldn't", colour=ORANGE, badge="scored a success",
+        tag="Negligible improvement", colour=ORANGE,
         iid="optimize:test:005482", task="drd2+plogp+qed",
         src="OCCCC[C@@H](O)CO",
         cand="OCCCCC[C@@H](O)CO",
         props=[("drd2", 0.0121, 0.0130), ("plogp", -1.3882, -1.0442),
                ("qed", 0.4442, 0.4606)],
         flag="drd2",
-        note="The edit is one carbon atom. Receptor activity\nimproves by 0.0009 \u2014 invisible at two decimals,\nyet the metric counts it in full.",
+        note="One carbon added. DRD2 improves by 0.0009,\ninvisible at two decimals \u2014 still scored a success.",
     ),
     dict(
-        tag="A failure", colour=RED, badge="best of 20, still fails",
+        tag="Failure", colour=RED,
         iid="optimize:test:005810", task="drd2+plogp+qed",
         src="CCC[C@H](CNC(=O)c1ccc(S(=O)(=O)NC)o1)NC(=O)c1ccc(S(=O)(=O)NC)o1",
         cand="CCC[C@H](CNC(=O)c1ccc(S(=O)(=O)NC)o1)NC(=O)c1ccc(Cl)cc1",
         props=[("drd2", 0.0130, 0.0013), ("plogp", -1.7844, 0.2677),
                ("qed", 0.3505, 0.5665)],
         flag="drd2",
-        note="Drug-likeness and logP improve sharply, but\nreceptor activity drops ten-fold. No candidate\nheld DRD2 while improving the rest.",
+        note="Drug-likeness and logP improve, but DRD2 drops\nten-fold. No candidate held it while improving the rest.",
     ),
 ]
 
@@ -120,8 +120,8 @@ def render(smi: str, w: int, h: int, hl: list[int] | None = None):
 def main() -> None:
     fig = plt.figure(figsize=(19.5, 9.6))
     gs = fig.add_gridspec(4, 3, height_ratios=[0.62, 1.0, 1.0, 1.15],
-                          hspace=0.06, wspace=0.11,
-                          left=0.012, right=0.988, top=0.90, bottom=0.03)
+                          hspace=0.06, wspace=0.045,
+                          left=0.012, right=0.988, top=0.925, bottom=0.03)
 
     for col, ex in enumerate(EXAMPLES):
         hl = edited_atoms(ex["src"], ex["cand"])
@@ -133,8 +133,6 @@ def main() -> None:
                                    facecolor=ex["colour"], edgecolor="none"))
         ax.text(0.022, 0.80, ex["tag"], fontsize=20, fontweight="bold",
                 color="white", va="center")
-        ax.text(0.978, 0.80, ex["badge"], fontsize=14.5, color="white",
-                va="center", ha="right", style="italic")
         goal = "     ".join("↑ " + SHORT[p] for p, _, _ in ex["props"])
         ax.text(0.022, 0.30, "goal:  " + goal, fontsize=15, color=INK, va="center")
 
@@ -172,12 +170,8 @@ def main() -> None:
         ax.text(2, 26, ex["note"], fontsize=13.5, color=MUTED, va="top")
         ax.text(98, 1, ex["iid"], fontsize=11, color="#B9C0C8", va="bottom", ha="right")
 
-    fig.text(0.012, 0.965, "Three real optimisations from the test set",
+    fig.text(0.012, 0.978, "Three optimization examples",
              fontsize=27, fontweight="bold", color=INK, va="top")
-    fig.text(0.012, 0.922,
-             "edited atoms are highlighted automatically by comparison with the starting "
-             "molecule — no example here was hand-picked for appearance",
-             fontsize=15, color=MUTED, va="top")
 
     fig.savefig(OUT / "result_examples.png")
     plt.close(fig)
