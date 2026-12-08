@@ -229,13 +229,10 @@ def panel_iterative():
         ("iterative, SMILES only",    [41.03, 49.28, 54.41, 57.25], ORANGE, (0,(5,3)),"s"),
     ]
 
-    fig, ax = plt.subplots(figsize=(12, 6.8))
+    fig, ax = plt.subplots(figsize=(11, 6.8))
     for label, ys, colour, ls, mk in series:
         ax.plot(n, ys, color=colour, lw=3, ls=ls, marker=mk, ms=10,
-                mec="white", mew=2, zorder=3)
-        ax.annotate(label, (n[-1], ys[-1]), xytext=(12, 0),
-                    textcoords="offset points", va="center", fontsize=14,
-                    color=colour, fontweight="bold")
+                mec="white", mew=2, zorder=3, label=label)
 
     # the headline gap, at the matched budget of four
     hi, lo = 70.35, 58.85
@@ -245,18 +242,15 @@ def panel_iterative():
                 textcoords="offset points", ha="right", va="center",
                 fontsize=16, fontweight="bold", color=INK)
 
-    ax.annotate("the two protocols agree\nat a single candidate",
-                xy=(1, 43.1), xytext=(14, -34), textcoords="offset points",
-                fontsize=13.5, color=MUTED, style="italic",
-                arrowprops=dict(arrowstyle="->", color=MUTED, lw=1.5))
-
     ax.set_xticks(n)
     ax.set_xlabel("oracle-scored candidates per molecule")
     ax.set_ylabel("success rate (%)")
-    ax.set_xlim(0.82, 5.5)
+    ax.set_xlim(0.85, 4.35)
     ax.set_ylim(37, 75)
     ax.yaxis.grid(True, color=GRID, lw=1)
     ax.set_axisbelow(True)
+    ax.legend(loc="upper left", frameon=False, handlelength=3.0,
+              handletextpad=0.6, labelspacing=0.5)
     titled(ax, "Breadth beats refinement at equal oracle budget",
            "re-feeding the model its own output is a worse use of a candidate budget than\n"
            "generating more candidates at once \u2014 and costs four forward passes instead of one")
