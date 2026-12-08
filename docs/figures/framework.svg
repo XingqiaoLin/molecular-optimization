@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="UTF-8"?>
-<svg xmlns="http://www.w3.org/2000/svg" width="1000" height="1190" viewBox="0 0 1000 1190" font-family="Helvetica Neue, Helvetica, Arial, sans-serif">
+<svg xmlns="http://www.w3.org/2000/svg" width="1000" height="1225" viewBox="0 0 1000 1225" font-family="Helvetica Neue, Helvetica, Arial, sans-serif">
 <defs>
   <marker id="ar" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
     <path d="M 0 0 L 10 5 L 0 10 z" fill="#5B6B7C"/></marker>
@@ -10,18 +10,18 @@
     .sel{fill:#EAF1FA;stroke:#6E9BD2;stroke-width:2.5;}
     .prov{fill:#F5F6F8;stroke:#A4AEB8;stroke-width:1.5;stroke-dasharray:6 5;}
     .inner{fill:#FFFFFF;stroke:#5FA37C;stroke-width:1.5;}
-    .h1{font-size:29px;font-weight:700;fill:#17222E;}
-    .h2{font-size:23px;font-weight:700;fill:#17222E;}
-    .b {font-size:21px;fill:#2B3A47;}
-    .s {font-size:18px;fill:#55646F;}
-    .xs{font-size:16px;fill:#6B7885;}
-    .mono{font-family:'DejaVu Sans Mono',Consolas,monospace;font-size:16px;fill:#3A4753;}
+    .h1{font-size:34px;font-weight:700;fill:#17222E;}
+    .h2{font-size:27px;font-weight:700;fill:#17222E;}
+    .b {font-size:24px;fill:#2B3A47;}
+    .s {font-size:21px;fill:#55646F;}
+    .xs{font-size:18px;fill:#6B7885;}
+    .mono{font-family:'DejaVu Sans Mono',Consolas,monospace;font-size:18px;fill:#3A4753;}
     .ln{stroke:#5B6B7C;stroke-width:2.5;fill:none;}
   </style></defs>
-<rect width="1000" height="1190" fill="#FFFFFF"/>
-<rect class="io" x="30" y="24" width="560" height="300" rx="12"/>
-<text class="h1" x="310" y="68" text-anchor="middle">Starting molecule</text>
-<g transform="translate(151,76) scale(0.70)">
+<rect width="1000" height="1225" fill="#FFFFFF"/>
+<rect class="io" x="30" y="24" width="560" height="330" rx="12"/>
+<text class="h1" x="310" y="72" text-anchor="middle">Starting molecule</text>
+<g transform="translate(151,88) scale(0.70)">
 <!-- END OF HEADER -->
 <path class='bond-0 atom-0 atom-1' d='M 97.6,285.0 L 150.9,236.5' style='fill:none;fill-rule:evenodd;stroke:#000000;stroke-width:3.0px;stroke-linecap:butt;stroke-linejoin:miter;stroke-opacity:1' />
 <path class='bond-1 atom-1 atom-2' d='M 150.9,236.5 L 180.2,245.8' style='fill:none;fill-rule:evenodd;stroke:#000000;stroke-width:3.0px;stroke-linecap:butt;stroke-linejoin:miter;stroke-opacity:1' />
@@ -183,45 +183,43 @@ Q 60.4 148.3, 62.1 150.4
 Q 63.8 152.5, 66.9 152.5
 ' fill='#FF0000'/>
 </g>
-<text class="mono" x="310" y="308" text-anchor="middle">Cc1ncc(CO)c(/C=N\O)c1O</text>
-<rect class="goal" x="610" y="24" width="360" height="300" rx="12"/>
-<text class="h1" x="790" y="68" text-anchor="middle">Optimization goal</text>
-<text class="s" x="790" y="100" text-anchor="middle">improve all four at once</text>
-<text class="b" x="632" y="146"><tspan font-weight="700" fill="#A33">&#8593;</tspan> <tspan font-weight="700">BBBP</tspan></text>
-<text class="s" x="730" y="146">blood–brain barrier</text>
-<text class="b" x="632" y="182"><tspan font-weight="700" fill="#A33">&#8593;</tspan> <tspan font-weight="700">DRD2</tspan></text>
-<text class="s" x="730" y="182">dopamine D2 activity</text>
-<text class="b" x="632" y="218"><tspan font-weight="700" fill="#A33">&#8593;</tspan> <tspan font-weight="700">plogP</tspan></text>
-<text class="s" x="730" y="218">lipophilicity</text>
-<text class="b" x="632" y="254"><tspan font-weight="700" fill="#A33">&#8593;</tspan> <tspan font-weight="700">QED</tspan></text>
-<text class="s" x="730" y="254">drug-likeness</text>
-<text class="xs" x="790" y="284" text-anchor="middle" font-style="italic">every property must improve;</text>
-<text class="xs" x="790" y="306" text-anchor="middle" font-style="italic">an average gain is not enough</text>
-<path class="ln" d="M 310 324 L 310 352" marker-end="url(#ar)"/>
-<path class="ln" d="M 790 324 L 790 352" marker-end="url(#ar)"/>
-<rect class="dec" x="30" y="356" width="940" height="272" rx="12"/>
-<text class="h1" x="500" y="400" text-anchor="middle">Qwen3.5-4B vision–language model</text>
-<text class="b" x="500" y="432" text-anchor="middle">reads the structural drawing and the SMILES string together</text>
-<rect class="inner" x="56" y="452" width="280" height="96" rx="8"/>
-<text class="h2" x="196" y="490" text-anchor="middle">Image encoder</text>
-<text class="s" x="196" y="520" text-anchor="middle">frozen — not fine-tuned</text>
-<rect class="inner" x="360" y="452" width="280" height="96" rx="8"/>
-<text class="h2" x="500" y="490" text-anchor="middle">24 Gated DeltaNet +</text>
-<text class="s" x="500" y="520" text-anchor="middle">8 gated attention layers</text>
-<rect class="inner" x="664" y="452" width="280" height="96" rx="8"/>
-<text class="h2" x="804" y="490" text-anchor="middle">LoRA fine-tuning</text>
-<text class="s" x="804" y="520" text-anchor="middle">745,260 training examples</text>
-<rect x="56" y="566" width="888" height="46" rx="8" fill="#FFFFFF" stroke="#5FA37C" stroke-width="1.5" stroke-dasharray="6 5"/>
-<text class="s" x="500" y="595" text-anchor="middle"><tspan font-weight="700">Comparison arm:</tspan> the same model trained without the image (SMILES only)</text>
-<path class="ln" d="M 500 628 L 500 656" marker-end="url(#ar)"/>
-<rect class="sel" x="30" y="660" width="940" height="86" rx="12"/>
-<text class="h2" x="500" y="698" text-anchor="middle">20 candidate molecules generated per input</text>
+<text class="mono" x="310" y="330" text-anchor="middle">Cc1ncc(CO)c(/C=N\O)c1O</text>
+<rect class="goal" x="610" y="24" width="360" height="330" rx="12"/>
+<text class="h1" x="790" y="72" text-anchor="middle">Optimization goal</text>
+<text class="s" x="790" y="108" text-anchor="middle">improve all four at once</text>
+<text class="b" x="630" y="158"><tspan font-weight="700" fill="#A33">&#8593;</tspan> <tspan font-weight="700">BBBP</tspan></text>
+<text class="s" x="718" y="158">blood–brain barrier</text>
+<text class="b" x="630" y="198"><tspan font-weight="700" fill="#A33">&#8593;</tspan> <tspan font-weight="700">DRD2</tspan></text>
+<text class="s" x="718" y="198">dopamine D2 activity</text>
+<text class="b" x="630" y="238"><tspan font-weight="700" fill="#A33">&#8593;</tspan> <tspan font-weight="700">plogP</tspan></text>
+<text class="s" x="718" y="238">lipophilicity</text>
+<text class="b" x="630" y="278"><tspan font-weight="700" fill="#A33">&#8593;</tspan> <tspan font-weight="700">QED</tspan></text>
+<text class="s" x="718" y="278">drug-likeness</text>
+<text class="xs" x="790" y="312" text-anchor="middle" font-style="italic">every property must improve;</text>
+<text class="xs" x="790" y="338" text-anchor="middle" font-style="italic">an average gain is not enough</text>
+<path class="ln" d="M 310 354 L 310 382" marker-end="url(#ar)"/>
+<path class="ln" d="M 790 354 L 790 382" marker-end="url(#ar)"/>
+<rect class="dec" x="30" y="386" width="940" height="230" rx="12"/>
+<text class="h1" x="500" y="434" text-anchor="middle">Qwen3.5-4B vision–language model</text>
+<text class="b" x="500" y="470" text-anchor="middle">reads the structural drawing and the SMILES string together</text>
+<rect class="inner" x="56" y="494" width="280" height="104" rx="8"/>
+<text class="h2" x="196" y="536" text-anchor="middle">Image encoder</text>
+<text class="s" x="196" y="572" text-anchor="middle">frozen — not fine-tuned</text>
+<rect class="inner" x="360" y="494" width="280" height="104" rx="8"/>
+<text class="h2" x="500" y="536" text-anchor="middle">24 Gated DeltaNet +</text>
+<text class="s" x="500" y="572" text-anchor="middle">8 gated attention layers</text>
+<rect class="inner" x="664" y="494" width="280" height="104" rx="8"/>
+<text class="h2" x="804" y="536" text-anchor="middle">LoRA fine-tuning</text>
+<text class="s" x="804" y="572" text-anchor="middle">745,260 examples</text>
+<path class="ln" d="M 500 616 L 500 644" marker-end="url(#ar)"/>
+<rect class="sel" x="30" y="648" width="940" height="100" rx="12"/>
+<text class="h2" x="500" y="694" text-anchor="middle">20 candidate molecules generated per input</text>
 <text class="s" x="500" y="728" text-anchor="middle">the best one is selected by the property oracles</text>
-<path class="ln" d="M 500 746 L 500 774" marker-end="url(#ar)"/>
-<rect class="io" x="30" y="778" width="940" height="320" rx="12"/>
-<text class="h1" x="250" y="822" text-anchor="middle">Optimized molecule</text>
-<text class="xs" x="950" y="810" text-anchor="end" font-style="italic">an actual result from our test set</text>
-<g transform="translate(62,838) scale(0.78)">
+<path class="ln" d="M 500 748 L 500 776" marker-end="url(#ar)"/>
+<rect class="io" x="30" y="780" width="940" height="350" rx="12"/>
+<text class="h1" x="250" y="830" text-anchor="middle">Optimized molecule</text>
+<text class="xs" x="950" y="820" text-anchor="end" font-style="italic">an actual result from our test set</text>
+<g transform="translate(62,846) scale(0.80)">
 <!-- END OF HEADER -->
 <path class='bond-0 atom-0 atom-1' d='M 91.5,170.9 L 87.2,191.6 L 37.8,207.8 L 32.1,190.4 Z' style='fill:#DBEFE0;fill-rule:evenodd;fill-opacity:1;stroke:#DBEFE0;stroke-width:0.0px;stroke-linecap:butt;stroke-linejoin:miter;stroke-miterlimit:10;stroke-opacity:1;' />
 <path class='bond-1 atom-1 atom-2' d='M 91.5,170.9 L 134.1,209.1 L 129.8,229.7 L 87.2,191.6 Z' style='fill:#DBEFE0;fill-rule:evenodd;fill-opacity:1;stroke:#DBEFE0;stroke-width:0.0px;stroke-linecap:butt;stroke-linejoin:miter;stroke-miterlimit:10;stroke-opacity:1;' />
@@ -388,30 +386,30 @@ L 328.6 62.1
 L 328.6 45.9
 ' fill='#FF0000'/>
 </g>
-<rect x="78" y="1050" width="18" height="18" rx="3" fill="#DBEFE2" stroke="#4E8C69"/>
-<text class="s" x="106" y="1065">new substituent added by the model</text>
-<text class="xs" x="486" y="876">property</text>
-<text class="xs" x="776" y="876" text-anchor="middle">start</text>
-<text class="xs" x="906" y="876" text-anchor="middle">optimized</text>
-<line x1="476" y1="890" x2="936" y2="890" stroke="#C9B894" stroke-width="1.5"/>
-<text class="b" x="486" y="930" font-weight="700">BBBP</text>
-<text class="b" x="776" y="930" text-anchor="middle">0.24</text>
-<text class="b" x="841" y="930" text-anchor="middle" fill="#8A97A2">&#8594;</text>
-<text class="b" x="906" y="930" text-anchor="middle" font-weight="700" fill="#2E7D52">0.79</text>
-<text class="b" x="486" y="968" font-weight="700">DRD2</text>
-<text class="b" x="776" y="968" text-anchor="middle">0.01</text>
-<text class="b" x="841" y="968" text-anchor="middle" fill="#8A97A2">&#8594;</text>
-<text class="b" x="906" y="968" text-anchor="middle" font-weight="700" fill="#2E7D52">0.13</text>
-<text class="b" x="486" y="1006" font-weight="700">plogP</text>
-<text class="b" x="776" y="1006" text-anchor="middle">−1.16</text>
-<text class="b" x="841" y="1006" text-anchor="middle" fill="#8A97A2">&#8594;</text>
-<text class="b" x="906" y="1006" text-anchor="middle" font-weight="700" fill="#2E7D52">0.44</text>
-<text class="b" x="486" y="1044" font-weight="700">QED</text>
-<text class="b" x="776" y="1044" text-anchor="middle">0.35</text>
-<text class="b" x="841" y="1044" text-anchor="middle" fill="#8A97A2">&#8594;</text>
-<text class="b" x="906" y="1044" text-anchor="middle" font-weight="700" fill="#2E7D52">0.45</text>
-<text class="h2" x="486" y="1082" fill="#2E7D52">all four improved &#10003;</text>
-<rect class="prov" x="30" y="1112" width="940" height="56" rx="10"/>
-<text class="xs" x="50" y="1136" font-weight="700" fill="#44515C">How the model was built</text>
-<text class="s" x="50" y="1159">Qwen3.5-VL-4B &#8594; pre-trained on molecular images &#8594; LoRA fine-tuned on 745,260 optimization examples</text>
+<rect x="78" y="1090" width="20" height="20" rx="3" fill="#DBEFE2" stroke="#4E8C69"/>
+<text class="s" x="110" y="1107">new group added by the model</text>
+<text class="xs" x="486" y="884">property</text>
+<text class="xs" x="776" y="884" text-anchor="middle">start</text>
+<text class="xs" x="906" y="884" text-anchor="middle">optimized</text>
+<line x1="476" y1="900" x2="936" y2="900" stroke="#C9B894" stroke-width="1.5"/>
+<text class="b" x="486" y="946" font-weight="700">BBBP</text>
+<text class="b" x="776" y="946" text-anchor="middle">0.24</text>
+<text class="b" x="841" y="946" text-anchor="middle" fill="#8A97A2">&#8594;</text>
+<text class="b" x="906" y="946" text-anchor="middle" font-weight="700" fill="#2E7D52">0.79</text>
+<text class="b" x="486" y="990" font-weight="700">DRD2</text>
+<text class="b" x="776" y="990" text-anchor="middle">0.01</text>
+<text class="b" x="841" y="990" text-anchor="middle" fill="#8A97A2">&#8594;</text>
+<text class="b" x="906" y="990" text-anchor="middle" font-weight="700" fill="#2E7D52">0.13</text>
+<text class="b" x="486" y="1034" font-weight="700">plogP</text>
+<text class="b" x="776" y="1034" text-anchor="middle">−1.16</text>
+<text class="b" x="841" y="1034" text-anchor="middle" fill="#8A97A2">&#8594;</text>
+<text class="b" x="906" y="1034" text-anchor="middle" font-weight="700" fill="#2E7D52">0.44</text>
+<text class="b" x="486" y="1078" font-weight="700">QED</text>
+<text class="b" x="776" y="1078" text-anchor="middle">0.35</text>
+<text class="b" x="841" y="1078" text-anchor="middle" fill="#8A97A2">&#8594;</text>
+<text class="b" x="906" y="1078" text-anchor="middle" font-weight="700" fill="#2E7D52">0.45</text>
+<text class="h2" x="486" y="1118" fill="#2E7D52">all four improved &#10003;</text>
+<rect class="prov" x="30" y="1146" width="940" height="60" rx="10"/>
+<text class="xs" x="50" y="1172" font-weight="700" fill="#44515C">How the model was built</text>
+<text class="s" x="50" y="1197">Qwen3.5-VL-4B &#8594; pre-trained on molecular images &#8594; LoRA fine-tuned on MuMOInstruct</text>
 </svg>
