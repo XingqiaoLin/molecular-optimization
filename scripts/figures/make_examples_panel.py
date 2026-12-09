@@ -143,7 +143,7 @@ def render(smi: str, w: int, h: int, hl: list[int] | None = None, ref=None):
     o.minFontSize = 17
     o.maxFontSize = 26
     o.addStereoAnnotation = False
-    o.padding = 0.13
+    o.padding = 0.04
     if hl:
         bonds = [b.GetIdx() for b in m.GetBonds()
                  if b.GetBeginAtomIdx() in hl and b.GetEndAtomIdx() in hl]
@@ -160,8 +160,8 @@ def render(smi: str, w: int, h: int, hl: list[int] | None = None, ref=None):
 
 def main() -> None:
     fig = plt.figure(figsize=(19.5, 9.6))
-    gs = fig.add_gridspec(4, 3, height_ratios=[0.62, 1.0, 1.0, 1.15],
-                          hspace=0.06, wspace=0.045,
+    gs = fig.add_gridspec(4, 3, height_ratios=[0.46, 1.20, 1.20, 1.00],
+                          hspace=0.11, wspace=0.045,
                           left=0.012, right=0.988, top=0.925, bottom=0.03)
 
     for col, ex in enumerate(EXAMPLES):
@@ -176,21 +176,21 @@ def main() -> None:
         ax.text(0.022, 0.80, ex["tag"], fontsize=20, fontweight="bold",
                 color="white", va="center")
         goal = "     ".join("↑ " + SHORT[p] for p, _, _ in ex["props"])
-        ax.text(0.022, 0.30, "goal:  " + goal, fontsize=15, color=INK, va="center")
+        ax.text(0.022, 0.26, "goal:  " + goal, fontsize=19, color=INK, va="center")
 
         # ---- starting molecule
         ax = fig.add_subplot(gs[1, col]); ax.axis("off")
         ref = Chem.MolFromSmiles(ex["src"])
         rdDepictor.Compute2DCoords(ref)
-        ax.imshow(render(ex["src"], 760, 330))
-        ax.text(0.012, 0.97, "starting molecule", transform=ax.transAxes,
-                fontsize=14, color=MUTED, va="top")
+        ax.imshow(render(ex["src"], 820, 340))
+        ax.text(0.012, 1.0, "starting molecule", transform=ax.transAxes,
+                fontsize=14.5, color=MUTED, va="bottom")
 
         # ---- optimised molecule
         ax = fig.add_subplot(gs[2, col]); ax.axis("off")
-        ax.imshow(render(ex["cand"], 760, 330, hl=hl, ref=ref))
-        ax.text(0.012, 0.97, f"model's proposal  ({ex['change']})",
-                transform=ax.transAxes, fontsize=14, color=MUTED, va="top")
+        ax.imshow(render(ex["cand"], 820, 340, hl=hl, ref=ref))
+        ax.text(0.012, 1.0, f"model's proposal  ({ex['change']})",
+                transform=ax.transAxes, fontsize=14.5, color=MUTED, va="bottom")
 
         # ---- property table
         ax = fig.add_subplot(gs[3, col]); ax.axis("off")
