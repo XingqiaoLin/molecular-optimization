@@ -12,6 +12,12 @@ here is illustrative or hand-made.
 
 Edited atoms are found by MCS diff against the starting molecule, so the
 highlight is computed, not drawn by hand.
+
+Example 2 is deliberately NOT highlighted. Its edit lengthens an aliphatic
+chain by one carbon, and every CH2 in that chain is equivalent -- no algorithm
+can say which carbon is "new", and both rdFMCS and rdRascalMCES answer by
+arbitrarily dropping atoms from one end that are in fact present in the source.
+The caption states the change in words instead.
 """
 from __future__ import annotations
 
@@ -58,7 +64,7 @@ EXAMPLES = [
         cand="Cc1ccc(C(=N)N2CCN3CCC[C@H]3C2)cc1",
         props=[("bbbp", 0.4561, 0.9221), ("drd2", 0.0329, 0.2840),
                ("plogp", -1.4789, 0.4507), ("qed", 0.3841, 0.6046)],
-        flag=None,
+        flag=None, highlight=True, change="7 atoms changed",
         note="The guanidine becomes an aryl amidine.\nAll four objectives move substantially.",
     ),
     dict(
@@ -68,7 +74,7 @@ EXAMPLES = [
         cand="OCCCCC[C@@H](O)CO",
         props=[("drd2", 0.0121, 0.0130), ("plogp", -1.3882, -1.0442),
                ("qed", 0.4442, 0.4606)],
-        flag="drd2",
+        flag="drd2", highlight=False, change="chain one carbon longer",
         note="One carbon added. DRD2 improves by 0.0009,\ninvisible at two decimals \u2014 still scored a success.",
     ),
     dict(
@@ -78,7 +84,7 @@ EXAMPLES = [
         cand="CCC[C@H](CNC(=O)c1ccc(S(=O)(=O)NC)o1)NC(=O)c1ccc(Cl)cc1",
         props=[("drd2", 0.0130, 0.0013), ("plogp", -1.7844, 0.2677),
                ("qed", 0.3505, 0.5665)],
-        flag="drd2",
+        flag="drd2", highlight=True, change="6 atoms changed",
         note="Drug-likeness and logP improve, but DRD2 drops\nten-fold. No candidate held it while improving the rest.",
     ),
 ]
@@ -124,7 +130,7 @@ def main() -> None:
                           left=0.012, right=0.988, top=0.925, bottom=0.03)
 
     for col, ex in enumerate(EXAMPLES):
-        hl = edited_atoms(ex["src"], ex["cand"])
+        hl = edited_atoms(ex["src"], ex["cand"]) if ex["highlight"] else []
 
         # ---- header: verdict + optimisation goal
         ax = fig.add_subplot(gs[0, col]); ax.axis("off")
@@ -144,8 +150,8 @@ def main() -> None:
 
         # ---- optimised molecule
         ax = fig.add_subplot(gs[2, col]); ax.axis("off")
-        ax.imshow(render(ex["cand"], 760, 330, hl=hl))
-        ax.text(0.012, 0.97, f"model's proposal  ({len(hl)} atoms changed)",
+        ax.imshow(render(ex["cand"], 760, 330, hl=hl if ex["highlight"] else None))
+        ax.text(0.012, 0.97, f"model's proposal  ({ex['change']})",
                 transform=ax.transAxes, fontsize=14, color=MUTED, va="top")
 
         # ---- property table
