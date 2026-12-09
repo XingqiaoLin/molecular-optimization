@@ -245,15 +245,14 @@ def panel_iterative():
     ax.set_xticks(n)
     ax.set_xlabel("oracle-scored candidates per molecule")
     ax.set_ylabel("success rate (%)")
-    ax.set_xlim(0.85, 4.35)
+    ax.set_xlim(0.85, 4.05)
     ax.set_ylim(37, 75)
     ax.yaxis.grid(True, color=GRID, lw=1)
     ax.set_axisbelow(True)
     ax.legend(loc="upper left", frameon=False, handlelength=3.0,
               handletextpad=0.6, labelspacing=0.5)
-    titled(ax, "Breadth beats refinement at equal oracle budget",
-           "re-feeding the model its own output is a worse use of a candidate budget than\n"
-           "generating more candidates at once \u2014 and costs four forward passes instead of one")
+    titled(ax, "Breadth beats refinement at equal budget",
+           "")
     fig.savefig(OUT / "result_iterative.png")
     plt.close(fig)
 

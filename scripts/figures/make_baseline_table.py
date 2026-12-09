@@ -55,12 +55,12 @@ def main() -> None:
     xmean = 96.0                     # mean column (centre)
     ytop, rowh = 58.0, 11.5
 
-    ax.text(xlab, 94.0, "Success rate against the published baseline",
+    ax.text(xlab, 80.0, "Success rate against published baseline",
             fontsize=22, fontweight="bold", color=INK, va="bottom")
-    ax.text(xlab, 88.0,
-            "best of 20 candidates with oracle selection — the benchmark's own protocol\n"
-            "n = 2,496 molecule×task instances, five in-distribution tasks",
-            fontsize=13.5, color=MUTED, va="top", linespacing=1.5)
+#     ax.text(xlab, 88.0,
+#             "best of 20 candidates with oracle selection — the benchmark's own protocol\n"
+#             "n = 2,496 molecule×task instances, five in-distribution tasks",
+#             fontsize=13.5, color=MUTED, va="top", linespacing=1.5)
 
     # ---- header
     for x, t in zip(xcols, TASKS):
@@ -78,7 +78,7 @@ def main() -> None:
                                    facecolor=BAND, edgecolor="none", zorder=0))
         ax.text(xlab, y + 1.4, label, fontsize=15.5,
                 fontweight="bold" if ours else "normal", color=INK, va="center")
-        ax.text(xlab, y - 3.4, kind, fontsize=11, color=MUTED, va="center",
+        ax.text(xlab, y - 3.4, kind, fontsize=13, color=MUTED, va="center",
                 style="italic")
         best = max(r[3] for r in rows)
         for x, v in zip(xcols, vals):
@@ -90,21 +90,21 @@ def main() -> None:
         if i == 0:
             ax.plot([xlab, 100], [y - rowh / 2, y - rowh / 2], color=GRID, lw=1.6)
 
-    # ---- brace marking the three indistinguishable arms
-    ytop_arms = ytop - rowh * 1.0
-    ybot_arms = ytop - rowh * 4.0
-    ax.plot([100.8, 100.8], [ytop_arms, ybot_arms], color=MUTED, lw=2, clip_on=False)
-    for yy in (ytop_arms, ybot_arms):
-        ax.plot([99.6, 100.8], [yy, yy], color=MUTED, lw=2, clip_on=False)
-    ax.text(102.4, (ytop_arms + ybot_arms) / 2,
-            "statistically\nindistinguishable\n(p ≥ 0.18)",
-            fontsize=12.5, color=MUTED, va="center", ha="left", linespacing=1.5)
+#     # ---- brace marking the three indistinguishable arms
+#     ytop_arms = ytop - rowh * 1.0
+#     ybot_arms = ytop - rowh * 4.0
+#     ax.plot([100.8, 100.8], [ytop_arms, ybot_arms], color=MUTED, lw=2, clip_on=False)
+#     for yy in (ytop_arms, ybot_arms):
+#         ax.plot([99.6, 100.8], [yy, yy], color=MUTED, lw=2, clip_on=False)
+#     ax.text(102.4, (ytop_arms + ybot_arms) / 2,
+#             "statistically\nindistinguishable\n(p ≥ 0.18)",
+#             fontsize=12.5, color=MUTED, va="center", ha="left", linespacing=1.5)
 
-    ax.text(xlab, ybot_arms - 6.0,
-            "Baseline row quoted from Dey, Hu & Ning (ACL 2025), not re-run. The +11.4-point gain "
-            "comes from the backbone and\ntraining recipe, not from the molecular image — our "
-            "three input variants differ by less than the protocol's own noise.",
-            fontsize=12.5, color=MUTED, va="top", linespacing=1.6)
+#     ax.text(xlab, ybot_arms - 6.0,
+#             "Baseline row quoted from Dey, Hu & Ning (ACL 2025), not re-run. The +11.4-point gain "
+#             "comes from the backbone and\ntraining recipe, not from the molecular image — our "
+#             "three input variants differ by less than the protocol's own noise.",
+#             fontsize=12.5, color=MUTED, va="top", linespacing=1.6)
 
     OUT.mkdir(parents=True, exist_ok=True)
     fig.savefig(OUT / "result_vs_baseline.png")
