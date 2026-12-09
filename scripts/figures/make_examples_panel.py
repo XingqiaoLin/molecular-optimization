@@ -31,7 +31,7 @@ matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 import matplotlib.image as mpimg
 
-from rdkit import Chem, RDLogger
+from rdkit import Chem, Geometry, RDLogger
 from rdkit.Chem import rdFMCS, rdDepictor
 from rdkit.Chem.Draw import rdMolDraw2D
 
@@ -102,9 +102,41 @@ def edited_atoms(src: str, cand: str) -> list[int]:
     return [a.GetIdx() for a in mt.GetAtoms() if a.GetIdx() not in match]
 
 
-def render(smi: str, w: int, h: int, hl: list[int] | None = None):
+def coord_map(ref, cand):
+    """Pin the shared core of `cand` to the coordinates it has in `ref`.
+
+    GenerateDepictionMatching2DStructure was tried first and rotated the core,
+    so the correspondence is built explicitly from the MCS atom match and fed
+    to Compute2DCoords, which keeps conserved fragments exactly where the
+    starting molecule drew them.
+    """
+    mcs = rdFMCS.FindMCS([ref, cand], timeout=20, ringMatchesRingOnly=True,
+                         completeRingsOnly=True)
+    core = Chem.MolFromSmarts(mcs.smartsString)
+    if core is None:
+        return {}
+    m_ref, m_cand = ref.GetSubstructMatch(core), cand.GetSubstructMatch(core)
+    if not m_ref or not m_cand:
+        return {}
+    conf = ref.GetConformer()
+    return {ci: Geometry.Point2D(conf.GetAtomPosition(si).x,
+                                 conf.GetAtomPosition(si).y)
+            for si, ci in zip(m_ref, m_cand)}
+
+
+def render(smi: str, w: int, h: int, hl: list[int] | None = None, ref=None):
+    """Draw `smi`; with `ref`, keep the shared core in the reference's pose."""
     m = Chem.MolFromSmiles(smi)
-    rdDepictor.Compute2DCoords(m)
+    cmap = coord_map(ref, m) if ref is not None else {}
+    if cmap:
+        # Pin the shared core, then tidy: Compute2DCoords leaves the molecule
+        # tilted once the un-pinned atoms are placed, and these two restore a
+        # level, standard-angle layout without disturbing the shared pose.
+        rdDepictor.Compute2DCoords(m, coordMap=cmap)
+        rdDepictor.NormalizeDepiction(m)
+        rdDepictor.StraightenDepiction(m)
+    else:
+        rdDepictor.Compute2DCoords(m)
     d = rdMolDraw2D.MolDraw2DCairo(w, h)
     o = d.drawOptions()
     o.bondLineWidth = 2.6
@@ -148,13 +180,15 @@ def main() -> None:
 
         # ---- starting molecule
         ax = fig.add_subplot(gs[1, col]); ax.axis("off")
+        ref = Chem.MolFromSmiles(ex["src"])
+        rdDepictor.Compute2DCoords(ref)
         ax.imshow(render(ex["src"], 760, 330))
         ax.text(0.012, 0.97, "starting molecule", transform=ax.transAxes,
                 fontsize=14, color=MUTED, va="top")
 
         # ---- optimised molecule
         ax = fig.add_subplot(gs[2, col]); ax.axis("off")
-        ax.imshow(render(ex["cand"], 760, 330, hl=hl))
+        ax.imshow(render(ex["cand"], 760, 330, hl=hl, ref=ref))
         ax.text(0.012, 0.97, f"model's proposal  ({ex['change']})",
                 transform=ax.transAxes, fontsize=14, color=MUTED, va="top")
 
